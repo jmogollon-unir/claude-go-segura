@@ -1,0 +1,10 @@
+{{define "title"}}Nueva contraseña{{end}}
+{{define "content"}}
+<form method="post" action="/app/recovery/reset">
+  <label>Correo <input type="email" name="email" value="{{.Email}}" autocomplete="username" required></label>
+  <label>Código <input type="text" name="code" autocomplete="one-time-code" required></label>
+  <label>Contraseña nueva <input type="password" name="password" minlength="12" autocomplete="new-password" required></label>
+  <button type="submit">Cambiar contraseña</button>
+</form>
+<p><a href="/app/recovery">Pedir otro código</a> · <a href="/app/login">Volver</a></p>
+{{end}}

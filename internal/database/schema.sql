@@ -1,0 +1,34 @@
+CREATE TABLE organizations (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE users (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    organization_id INTEGER REFERENCES organizations(id),
+    email           TEXT NOT NULL UNIQUE,
+    name            TEXT NOT NULL,
+    password_hash   TEXT NOT NULL DEFAULT '',
+    role            TEXT NOT NULL CHECK (role IN ('global_admin', 'org_admin', 'agent', 'client')),
+    active          INTEGER NOT NULL DEFAULT 1,
+    created_at      INTEGER NOT NULL,
+    CHECK (role NOT IN ('org_admin', 'agent') OR organization_id IS NOT NULL),
+    CHECK (role <> 'global_admin' OR organization_id IS NULL)
+);
+
+CREATE TABLE sessions (
+    token_hash BLOB PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL CHECK (kind IN ('api', 'web')),
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE recovery_codes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash  BLOB NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at    INTEGER,
+    attempts   INTEGER NOT NULL DEFAULT 0
+);

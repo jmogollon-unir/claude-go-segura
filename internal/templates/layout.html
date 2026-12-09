@@ -1,0 +1,17 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{template "title" .}} · TicketFlow</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <main>
+    <h1>{{template "title" .}}</h1>
+    {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+    {{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}
+    {{template "content" .}}
+  </main>
+</body>
+</html>{{end}}

@@ -1,0 +1,11 @@
+{{define "title"}}Mi cuenta{{end}}
+{{define "content"}}
+<dl>
+  <dt>Nombre</dt><dd>{{.Name}}</dd>
+  <dt>Correo</dt><dd>{{.Email}}</dd>
+  <dt>Rol</dt><dd>{{.RoleName}}</dd>
+</dl>
+<form method="post" action="/app/logout">
+  <button type="submit">Cerrar sesión</button>
+</form>
+{{end}}

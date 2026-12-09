@@ -1,0 +1,8 @@
+{{define "title"}}Recuperar contraseña{{end}}
+{{define "content"}}
+<form method="post" action="/app/recovery">
+  <label>Correo <input type="email" name="email" value="{{.Email}}" autocomplete="username" required></label>
+  <button type="submit">Enviar código</button>
+</form>
+<p><a href="/app/recovery/reset">Ya tengo un código</a> · <a href="/app/login">Volver</a></p>
+{{end}}

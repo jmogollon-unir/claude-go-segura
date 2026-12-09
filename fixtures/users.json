@@ -1,0 +1,7 @@
+[
+  { "id": 1, "organization_id": null, "email": "admin@ticketflow.example", "name": "Ada Global", "role": "global_admin" },
+  { "id": 2, "organization_id": 1, "email": "admin@acme.example", "name": "Alex Acme", "role": "org_admin" },
+  { "id": 3, "organization_id": 1, "email": "agente@acme.example", "name": "Sam Agente", "role": "agent" },
+  { "id": 4, "organization_id": 1, "email": "cliente@acme.example", "name": "Noa Cliente", "role": "client" },
+  { "id": 5, "organization_id": 2, "email": "cliente@globex.example", "name": "Cris Globex", "role": "client" }
+]

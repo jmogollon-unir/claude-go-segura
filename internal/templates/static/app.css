@@ -1,0 +1,8 @@
+body { font-family: system-ui, sans-serif; margin: 0; background: #f4f5f7; color: #1c1e21; }
+main { max-width: 24rem; margin: 3rem auto; background: #fff; padding: 2rem; border-radius: 8px; border: 1px solid #ddd; }
+label { display: block; margin-bottom: 1rem; }
+input { display: block; width: 100%; box-sizing: border-box; padding: .5rem; margin-top: .25rem; }
+button { padding: .5rem 1rem; }
+.error { color: #a40000; }
+.notice { color: #0a5c2b; }
+.hint { font-size: .85rem; color: #555; }
