@@ -3,6 +3,7 @@ module ticketflow
 go 1.27.5
 
 require (
+	codeberg.org/go-pdf/fpdf v0.12.0
 	golang.org/x/crypto v0.61.0
 	modernc.org/sqlite v1.64.0
 )

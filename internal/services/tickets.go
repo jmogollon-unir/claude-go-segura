@@ -267,22 +267,10 @@ func AllowedStatuses(actor models.User, from models.Status) []models.Status {
 // List busca, filtra, ordena y pagina los tickets visibles para el actor.
 func (s *Tickets) List(ctx context.Context, actor models.User, q TicketQuery) (TicketPage, error) {
 	page := TicketPage{Tickets: []models.Ticket{}, Page: 1, PageSize: DefaultPageSize}
-	filter, err := parseFilter(q)
+	filter, sort, desc, err := parseCriteria(q)
 	if err != nil {
 		return page, err
 	}
-
-	sort := q.Sort
-	if sort == "" {
-		sort = "created_at"
-	}
-	if !repositories.IsSortColumn(sort) {
-		return page, &ValidationError{"el parámetro sort no es una columna permitida"}
-	}
-	if q.Dir != "" && q.Dir != "asc" && q.Dir != "desc" {
-		return page, &ValidationError{"el parámetro dir debe ser asc o desc"}
-	}
-	desc := q.Dir == "desc" || (q.Dir == "" && q.Sort == "")
 
 	if q.Page != "" {
 		if page.Page, err = strconv.Atoi(q.Page); err != nil || page.Page < 1 || page.Page > maxPage {
@@ -303,6 +291,26 @@ func (s *Tickets) List(ctx context.Context, actor models.User, q TicketQuery) (T
 	page.Tickets, page.Total, err = s.repo.List(ctx, scope, filter, sort, desc,
 		page.PageSize, (page.Page-1)*page.PageSize)
 	return page, err
+}
+
+// parseCriteria valida los filtros y el orden, comunes al listado y a las
+// exportaciones.
+func parseCriteria(q TicketQuery) (repositories.TicketFilter, string, bool, error) {
+	filter, err := parseFilter(q)
+	if err != nil {
+		return filter, "", false, err
+	}
+	sort := q.Sort
+	if sort == "" {
+		sort = "created_at"
+	}
+	if !repositories.IsSortColumn(sort) {
+		return filter, "", false, &ValidationError{"el parámetro sort no es una columna permitida"}
+	}
+	if q.Dir != "" && q.Dir != "asc" && q.Dir != "desc" {
+		return filter, "", false, &ValidationError{"el parámetro dir debe ser asc o desc"}
+	}
+	return filter, sort, q.Dir == "desc" || (q.Dir == "" && q.Sort == ""), nil
 }
 
 func parseFilter(q TicketQuery) (repositories.TicketFilter, error) {

@@ -1,0 +1,29 @@
+{{define "title"}}Exportar{{end}}
+{{define "content"}}
+{{with .Export}}
+<h2>Tickets</h2>
+<form method="get" action="/app/export/tickets" class="filters">
+  <label>Formato <select name="format">{{template "options" .Formats}}</select></label>
+  <label>Nombre del archivo (opcional) <input type="text" name="name" value="{{.Name}}" pattern="[A-Za-z0-9_\-]{1,64}" maxlength="64" title="Letras sin tilde, números, guiones y guiones bajos"></label>
+  <label>Buscar <input type="search" name="q" value="{{.Text}}" maxlength="200"></label>
+  <label>Estado <select name="status">{{template "options" .Statuses}}</select></label>
+  <label>Prioridad <select name="priority">{{template "options" .Priorities}}</select></label>
+  <label>Categoría <input type="text" name="category" value="{{.Category}}" maxlength="50"></label>
+  <label>Etiqueta <input type="text" name="tag" value="{{.Tag}}" maxlength="30"></label>
+  {{if .CanReport}}<label>Agente <select name="assignee">{{template "options" .Agents}}</select></label>{{end}}
+  <label>Creado desde <input type="date" name="created_from" value="{{.CreatedFrom}}"></label>
+  <label>Creado hasta <input type="date" name="created_to" value="{{.CreatedTo}}"></label>
+  <button type="submit">Descargar tickets</button>
+</form>
+{{if .CanReport}}
+<h2>Resumen mensual por agente</h2>
+<form method="get" action="/app/export/monthly" class="filters">
+  <label>Mes <input type="month" name="month" value="{{.Month}}" required></label>
+  <label>Formato <select name="format">{{template "options" .Formats}}</select></label>
+  <label>Nombre del archivo (opcional) <input type="text" name="name" value="{{.Name}}" pattern="[A-Za-z0-9_\-]{1,64}" maxlength="64" title="Letras sin tilde, números, guiones y guiones bajos"></label>
+  <button type="submit">Descargar informe</button>
+</form>
+{{end}}
+{{end}}
+<p><a href="/app">Volver al inicio</a></p>
+{{end}}

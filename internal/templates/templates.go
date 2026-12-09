@@ -28,6 +28,17 @@ type Page struct {
 	Organizations []models.Organization
 	Users         []UserRow
 	Tickets       *Tickets // datos de las páginas de tickets
+	Export        *Export  // datos de la página de exportación
+}
+
+// Export son los datos de los formularios de exportación.
+type Export struct {
+	Text, Category, Tag          string
+	CreatedFrom, CreatedTo       string
+	Name, Month                  string
+	Statuses, Priorities, Agents []Option
+	Formats                      []Option
+	CanReport                    bool // personal de soporte
 }
 
 // Option es una opción de un desplegable.
@@ -81,7 +92,7 @@ type UserRow struct {
 }
 
 var pages = parse("home", "login", "register", "recovery", "reset",
-	"organizations", "users", "accept", "error", "tickets", "ticket_form")
+	"organizations", "users", "accept", "error", "tickets", "ticket_form", "export")
 
 func parse(names ...string) map[string]*template.Template {
 	out := make(map[string]*template.Template, len(names))

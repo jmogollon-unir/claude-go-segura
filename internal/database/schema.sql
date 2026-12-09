@@ -57,7 +57,9 @@ CREATE TABLE tickets (
     creator_id      INTEGER NOT NULL REFERENCES users(id),
     assignee_id     INTEGER REFERENCES users(id),
     created_at      INTEGER NOT NULL,
-    updated_at      INTEGER NOT NULL
+    updated_at      INTEGER NOT NULL,
+    closed_at       INTEGER,
+    CHECK ((status = 'closed') = (closed_at IS NOT NULL))
 );
 
 CREATE INDEX tickets_organization ON tickets (organization_id, creator_id);

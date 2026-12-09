@@ -2,7 +2,7 @@
 
 Plataforma de gestión de incidencias de soporte técnico para varias organizaciones.
 
-**Estado:** módulos 1 (autenticación y sesiones), 2 (organizaciones, usuarios y roles) y 3 (tickets) implementados.
+**Estado:** módulos 1 (autenticación y sesiones), 2 (organizaciones, usuarios y roles), 3 (tickets) y 4 (reportes y exportación) implementados.
 
 ## Requisitos y arranque
 
@@ -34,6 +34,8 @@ Safari y cualquier acceso remoto necesitan HTTPS (`TICKETFLOW_TLS_CERT` y `TICKE
 | `TICKETFLOW_RATE_WINDOW` | `15m` | Ventana del limitador |
 | `TICKETFLOW_BASE_URL` | `http://localhost:8080` | Origen público para los enlaces de los correos. Cámbialo si cambias la dirección o activas TLS |
 | `TICKETFLOW_INVITATION_TTL` | `72h` | Vida de una invitación |
+| `TICKETFLOW_EXPORT_MAX_ROWS` | `5000` | Filas máximas por exportación (hasta 20000) |
+| `TICKETFLOW_EXPORT_MAX_BYTES` | `10485760` | Tamaño máximo de cada archivo generado (hasta 50 MiB) |
 
 ### Cuentas de prueba
 
@@ -163,6 +165,35 @@ Parámetros del listado, todos opcionales y combinables:
 Páginas del panel: `/app/tickets` (lista, búsqueda, filtros y recuentos), `/app/tickets/new` y
 `/app/tickets/{id}` (edición, estado y asignación). La eliminación solo está en la API.
 
+### Reportes y exportación
+
+| Método y ruta (bajo `/api/v1`) | Quién | Parámetros | Respuesta |
+|---|---|---|---|
+| `GET /exports/tickets` | cualquiera | `format`, `name` y los filtros y orden del listado | archivo |
+| `GET /reports/monthly` | agente y administradores | `month` | `200` JSON |
+| `GET /reports/monthly/export` | agente y administradores | `month`, `format`, `name` | archivo |
+
+- `format` (obligatorio): `csv`, `pdf` o `zip` (un CSV y un PDF).
+- `name`: de 1 a 64 letras sin tilde, números, `-` o `_`. La extensión la añade el servidor.
+  Por defecto, `tickets-AAAAMMDD` o `informe-AAAA-MM`.
+- `month`: `AAAA-MM` en UTC; por defecto, el mes actual.
+- La exportación incluye **todos** los tickets que cumplen los filtros (ignora `page` y `page_size`).
+  Si superan algún límite responde `422`; nunca recorta el resultado.
+- Visibilidad: la misma que en el listado. El cliente solo exporta sus tickets.
+- El CSV es UTF-8 con BOM y separado por comas. Usuarios y organización van como identificadores.
+- El PDF resume título, estado, prioridad y fecha de creación; los títulos largos se recortan.
+
+**Informe mensual:** por cada agente asignado, `opened` cuenta los tickets creados en el mes y
+`closed` los que se cerraron en el mes. Se calcula con la asignación y el estado actuales: un
+ticket reabierto deja de contar como cerrado y uno reasignado cuenta para el agente nuevo.
+
+Página del panel: `/app/export`.
+
+```sh
+curl -s -o resumen.zip "localhost:8080/api/v1/exports/tickets?format=zip&status=open&name=abiertos" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
 ### Correo
 
 `mail.Sender` es la interfaz de envío. La única implementación guarda los mensajes en
@@ -187,6 +218,8 @@ Ocurre lo mismo con los enlaces de invitación.
 | Autorización | En la capa de servicios: sesión (401), rol (403) y pertenencia a la organización (404) |
 | Inyección SQL | Solo consultas parametrizadas; `ORDER BY` se construye con constantes de una lista blanca |
 | XSS | `html/template` escapa todo el contenido; CSP sin scripts |
+| Exportaciones | Nombre validado por expresión regular; límites de filas y tamaño; no se ejecutan comandos ni se escribe en disco |
+| Inyección de fórmulas | Apóstrofo ante `=`, `+`, `-`, `@` o tabulador al inicio de la celda o tras `;` y tabulador; saltos de línea convertidos en espacios |
 | Asignación masiva | Un DTO por operación con los campos permitidos; los desconocidos se rechazan (400) |
 | Invitaciones | `crypto/rand`, solo se guarda el SHA-256, un solo uso, caducan; una nueva anula la anterior; máximo 50 por administrador y ventana |
 | Cabeceras | CSP restrictiva, `nosniff`, `no-store`, HSTS con TLS |
@@ -201,6 +234,8 @@ Ocurre lo mismo con los enlaces de invitación.
 - El token de invitación va en la URL: la aplicación no registra parámetros, pero un proxy
   intermedio podría hacerlo.
 - La lista de usuarios no está paginada.
+- El PDF usa las fuentes estándar (cp1252): cubre el español, pero otros alfabetos o emojis salen como puntos.
+- Las exportaciones se generan en memoria y no hay límite de exportaciones simultáneas.
 - La búsqueda recorre los tickets sin índice de texto completo: suficiente para este tamaño.
 - Dos ediciones simultáneas del mismo ticket no se detectan: prevalece la última en cada campo enviado.
 
@@ -214,6 +249,7 @@ internal/models/      entidades
 internal/repositories/ consultas SQL
 internal/services/    reglas de negocio y seguridad
 internal/mail/        interfaz de correo
+internal/export/      generación de CSV, PDF y ZIP
 internal/handlers/    API REST, panel web y middleware
 internal/templates/   plantillas HTML y CSS (embebidas)
 fixtures/             datos de prueba en JSON
@@ -225,8 +261,9 @@ fixtures/             datos de prueba en JSON
 |---|---|
 | `modernc.org/sqlite` | Driver SQLite sin CGO, exigido por la pila |
 | `golang.org/x/crypto` | bcrypt, que no está en la biblioteca estándar |
+| `codeberg.org/go-pdf/fpdf` | Generación de PDF en Go puro (sin CGO); la biblioteca estándar no la ofrece |
 
-El resto de entradas de `go.mod` son dependencias indirectas del driver.
+El resto de entradas de `go.mod` son dependencias indirectas del driver de SQLite.
 
 ## Pruebas
 

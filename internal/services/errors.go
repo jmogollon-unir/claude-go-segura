@@ -35,3 +35,8 @@ func (e *ValidationError) Error() string { return e.Message }
 type RateLimitError struct{ RetryAfter time.Duration }
 
 func (e *RateLimitError) Error() string { return "demasiados intentos; inténtalo más tarde" }
+
+// ExportTooLargeError indica que una exportación supera los límites.
+type ExportTooLargeError struct{ Message string }
+
+func (e *ExportTooLargeError) Error() string { return e.Message }

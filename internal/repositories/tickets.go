@@ -95,7 +95,7 @@ type Tickets struct{ db *sql.DB }
 func NewTickets(db *sql.DB) *Tickets { return &Tickets{db: db} }
 
 const ticketSelect = `SELECT t.id, t.organization_id, t.title, t.description, t.priority, t.status,
-	t.category, t.creator_id, t.assignee_id, t.created_at, t.updated_at,
+	t.category, t.creator_id, t.assignee_id, t.created_at, t.updated_at, t.closed_at,
 	(SELECT group_concat(g.tag, ',' ORDER BY g.tag) FROM ticket_tags g WHERE g.ticket_id = t.id)
 	FROM tickets t`
 
@@ -105,9 +105,10 @@ func scanTicket(row rowScanner) (models.Ticket, error) {
 		assignee         sql.NullInt64
 		tags             sql.NullString
 		created, updated int64
+		closed           sql.NullInt64
 	)
 	err := row.Scan(&t.ID, &t.OrganizationID, &t.Title, &t.Description, &t.Priority, &t.Status,
-		&t.Category, &t.CreatorID, &assignee, &created, &updated, &tags)
+		&t.Category, &t.CreatorID, &assignee, &created, &updated, &closed, &tags)
 	if errors.Is(err, sql.ErrNoRows) {
 		return models.Ticket{}, ErrNotFound
 	}
@@ -123,6 +124,10 @@ func scanTicket(row rowScanner) (models.Ticket, error) {
 	}
 	t.CreatedAt = time.Unix(created, 0).UTC()
 	t.UpdatedAt = time.Unix(updated, 0).UTC()
+	if closed.Valid {
+		at := time.Unix(closed.Int64, 0).UTC()
+		t.ClosedAt = &at
+	}
 	return t, nil
 }
 
@@ -285,10 +290,23 @@ func (r *Tickets) Update(ctx context.Context, scope TicketScope, id int64, now t
 			return err
 		}
 		t.UpdatedAt = time.Unix(now.Unix(), 0).UTC()
+		// La fecha de cierre se fija al cerrar y se borra al reabrir.
+		switch {
+		case t.Status != models.StatusClosed:
+			t.ClosedAt = nil
+		case t.ClosedAt == nil:
+			at := t.UpdatedAt
+			t.ClosedAt = &at
+		}
+		var closedAt any
+		if t.ClosedAt != nil {
+			closedAt = t.ClosedAt.Unix()
+		}
 		if err := execOne(ctx, tx,
 			`UPDATE tickets SET title = ?, description = ?, search_text = ?, priority = ?, status = ?,
-			 category = ?, updated_at = ? WHERE id = ?`,
-			t.Title, t.Description, t.SearchText(), t.Priority, t.Status, t.Category, t.UpdatedAt.Unix(), id); err != nil {
+			 category = ?, updated_at = ?, closed_at = ? WHERE id = ?`,
+			t.Title, t.Description, t.SearchText(), t.Priority, t.Status, t.Category,
+			t.UpdatedAt.Unix(), closedAt, id); err != nil {
 			return err
 		}
 		if err := setTags(ctx, tx, id, t.Tags); err != nil {
@@ -338,4 +356,42 @@ func (r *Tickets) Delete(ctx context.Context, scope TicketScope, id int64) error
 		}
 		return execOne(ctx, tx, `DELETE FROM tickets WHERE id = ?`, id)
 	})
+}
+
+// SummaryByAgent cuenta, por agente asignado, los tickets del ámbito creados y
+// cerrados en el periodo [from, before).
+func (r *Tickets) SummaryByAgent(ctx context.Context, scope TicketScope, from, before time.Time,
+	limit int) ([]models.AgentSummary, error) {
+	w := scoped(scope)
+	w.add("((t.created_at >= ? AND t.created_at < ?) OR (t.closed_at >= ? AND t.closed_at < ?))",
+		from.Unix(), before.Unix(), from.Unix(), before.Unix())
+	args := append([]any{from.Unix(), before.Unix(), from.Unix(), before.Unix()}, w.args...)
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT t.assignee_id, COALESCE(u.name, ''),
+		 SUM(CASE WHEN t.created_at >= ? AND t.created_at < ? THEN 1 ELSE 0 END),
+		 SUM(CASE WHEN t.closed_at >= ? AND t.closed_at < ? THEN 1 ELSE 0 END)
+		 FROM tickets t LEFT JOIN users u ON u.id = t.assignee_id`+w.sql()+`
+		 GROUP BY t.assignee_id, u.name ORDER BY t.assignee_id IS NULL, u.name, t.assignee_id LIMIT ?`,
+		append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []models.AgentSummary{}
+	for rows.Next() {
+		var (
+			s  models.AgentSummary
+			id sql.NullInt64
+		)
+		if err := rows.Scan(&id, &s.Agent, &s.Opened, &s.Closed); err != nil {
+			return nil, err
+		}
+		if id.Valid {
+			s.AgentID = &id.Int64
+		} else {
+			s.Agent = "Sin asignar"
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
 }

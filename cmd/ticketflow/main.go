@@ -88,11 +88,16 @@ func run(ctx context.Context) error {
 			BaseURL:       cfg.BaseURL,
 		})
 
+	ticketRepo := repositories.NewTickets(db.DB)
+	exports := services.NewExports(ticketRepo,
+		services.ExportLimits{MaxRows: cfg.ExportMaxRows, MaxBytes: cfg.ExportMaxBytes}, nil)
+
 	server := &http.Server{
 		Addr: cfg.Addr,
 		Handler: handlers.New(handlers.Services{
 			Auth: auth, Organizations: services.NewOrganizations(orgs), Members: members,
-			Tickets: services.NewTickets(repositories.NewTickets(db.DB), users, nil),
+			Tickets: services.NewTickets(ticketRepo, users, nil),
+			Exports: exports,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

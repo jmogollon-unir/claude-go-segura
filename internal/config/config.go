@@ -27,6 +27,8 @@ type Config struct {
 	MaxLoginAttempts int
 	RateWindow       time.Duration
 	InvitationTTL    time.Duration
+	ExportMaxRows    int
+	ExportMaxBytes   int
 }
 
 // Load construye la configuración a partir de getenv (normalmente os.Getenv).
@@ -69,6 +71,8 @@ func Load(getenv func(string) string) (Config, error) {
 		FixturesDir:      str("TICKETFLOW_FIXTURES_DIR", "fixtures"),
 		SeedPassword:     getenv("TICKETFLOW_SEED_PASSWORD"),
 		TLSCertFile:      getenv("TICKETFLOW_TLS_CERT"),
+		ExportMaxRows:    integer("TICKETFLOW_EXPORT_MAX_ROWS", 5000, 1, 20_000),
+		ExportMaxBytes:   integer("TICKETFLOW_EXPORT_MAX_BYTES", 10<<20, 1024, 50<<20),
 		TLSKeyFile:       getenv("TICKETFLOW_TLS_KEY"),
 		BcryptCost:       integer("TICKETFLOW_BCRYPT_COST", 12, 10, bcrypt.MaxCost),
 		TokenTTL:         duration("TICKETFLOW_TOKEN_TTL", time.Hour),

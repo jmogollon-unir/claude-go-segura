@@ -25,17 +25,18 @@ type userFixture struct {
 }
 
 type ticketFixture struct {
-	ID             int64     `json:"id"`
-	OrganizationID int64     `json:"organization_id"`
-	Title          string    `json:"title"`
-	Description    string    `json:"description"`
-	Priority       string    `json:"priority"`
-	Status         string    `json:"status"`
-	Category       string    `json:"category"`
-	Tags           []string  `json:"tags"`
-	CreatorID      int64     `json:"creator_id"`
-	AssigneeID     *int64    `json:"assignee_id"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID             int64      `json:"id"`
+	OrganizationID int64      `json:"organization_id"`
+	Title          string     `json:"title"`
+	Description    string     `json:"description"`
+	Priority       string     `json:"priority"`
+	Status         string     `json:"status"`
+	Category       string     `json:"category"`
+	Tags           []string   `json:"tags"`
+	CreatorID      int64      `json:"creator_id"`
+	AssigneeID     *int64     `json:"assignee_id"`
+	CreatedAt      time.Time  `json:"created_at"`
+	ClosedAt       *time.Time `json:"closed_at"`
 }
 
 // LoadFixtures inserta los datos de organizations.json, users.json y tickets.json.
@@ -81,10 +82,10 @@ func LoadFixtures(ctx context.Context, db *DB, files fs.FS, passwordHash string)
 		search := models.Ticket{Title: t.Title, Description: t.Description}.SearchText()
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO tickets (id, organization_id, title, description, search_text, priority, status,
-			 category, creator_id, assignee_id, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			 category, creator_id, assignee_id, created_at, updated_at, closed_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			t.ID, t.OrganizationID, t.Title, t.Description, search, t.Priority, t.Status,
-			t.Category, t.CreatorID, t.AssigneeID, t.CreatedAt.Unix(), t.CreatedAt.Unix()); err != nil {
+			t.Category, t.CreatorID, t.AssigneeID, t.CreatedAt.Unix(), t.CreatedAt.Unix(), unixOrNil(t.ClosedAt)); err != nil {
 			return fmt.Errorf("ticket %d: %w", t.ID, err)
 		}
 		for _, tag := range t.Tags {
@@ -109,4 +110,11 @@ func readJSON(files fs.FS, name string, dst any) error {
 		return fmt.Errorf("leer %s: %w", name, err)
 	}
 	return nil
+}
+
+func unixOrNil(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.Unix()
 }

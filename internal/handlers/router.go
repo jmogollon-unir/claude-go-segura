@@ -23,6 +23,7 @@ type Services struct {
 	Organizations *services.Organizations
 	Members       *services.Members
 	Tickets       *services.Tickets
+	Exports       *services.Exports
 }
 
 type handler struct {
@@ -30,13 +31,14 @@ type handler struct {
 	orgs    *services.Organizations
 	members *services.Members
 	tickets *services.Tickets
+	exports *services.Exports
 	csrfKey []byte // firma los tokens CSRF; nuevo en cada arranque
 }
 
 // New construye el manejador HTTP de la aplicación.
 func New(s Services) http.Handler {
 	h := &handler{auth: s.Auth, orgs: s.Organizations, members: s.Members,
-		tickets: s.Tickets, csrfKey: []byte(rand.Text())}
+		tickets: s.Tickets, exports: s.Exports, csrfKey: []byte(rand.Text())}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /api/v1/auth/register", h.apiRegister)
@@ -68,6 +70,14 @@ func New(s Services) http.Handler {
 	mux.HandleFunc("PUT /api/v1/tickets/{ticketID}/status", h.apiSetTicketStatus)
 	mux.HandleFunc("PUT /api/v1/tickets/{ticketID}/assignee", h.apiAssignTicket)
 	mux.HandleFunc("DELETE /api/v1/tickets/{ticketID}", h.apiDeleteTicket)
+
+	mux.HandleFunc("GET /api/v1/exports/tickets", h.apiExportTickets)
+	mux.HandleFunc("GET /api/v1/reports/monthly", h.apiMonthlyReport)
+	mux.HandleFunc("GET /api/v1/reports/monthly/export", h.apiExportMonthly)
+
+	mux.HandleFunc("GET /app/export", h.webExportPage)
+	mux.HandleFunc("GET /app/export/tickets", h.webExportTickets)
+	mux.HandleFunc("GET /app/export/monthly", h.webExportMonthly)
 
 	mux.HandleFunc("GET /app/tickets", h.webTickets)
 	mux.HandleFunc("POST /app/tickets", h.webCreateTicket)
@@ -109,6 +119,7 @@ func classify(w http.ResponseWriter, r *http.Request, err error) (int, string, s
 		limited *services.RateLimitError
 		tooBig  *http.MaxBytesError
 		clash   *services.ConflictError
+		huge    *services.ExportTooLargeError
 	)
 	switch {
 	case errors.As(err, &invalid):
@@ -122,6 +133,8 @@ func classify(w http.ResponseWriter, r *http.Request, err error) (int, string, s
 		return http.StatusUnauthorized, "invalid_credentials", err.Error()
 	case errors.Is(err, services.ErrUnauthorized):
 		return http.StatusUnauthorized, "unauthorized", err.Error()
+	case errors.As(err, &huge):
+		return http.StatusUnprocessableEntity, "export_too_large", huge.Message
 	case errors.As(err, &clash):
 		return http.StatusConflict, "conflict", clash.Message
 	case errors.Is(err, services.ErrForbidden):

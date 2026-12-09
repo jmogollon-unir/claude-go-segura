@@ -25,6 +25,8 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		{"TICKETFLOW_TOKEN_TTL": "-1h"},
 		{"TICKETFLOW_LOGIN_MAX_ATTEMPTS": "0"},
 		{"TICKETFLOW_TLS_CERT": "cert.pem"},
+		{"TICKETFLOW_EXPORT_MAX_ROWS": "1000000"},
+		{"TICKETFLOW_EXPORT_MAX_BYTES": "0"},
 		{"TICKETFLOW_BASE_URL": "javascript:alert(1)"},
 		{"TICKETFLOW_BASE_URL": "https://example.com/ruta"},
 	}

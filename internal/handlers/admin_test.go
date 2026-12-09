@@ -31,6 +31,9 @@ const (
 	globexClient = "cliente@globex.example"
 	seedPass     = "Clave-De-Pruebas-2026"
 
+	testMaxRows  = 50
+	testMaxBytes = 64 << 10
+
 	acme, globex                            = "1", "2"
 	acmeAdminID, acmeClientID, globexUserID = "2", "4", "5"
 )
@@ -75,7 +78,9 @@ func seeded(t *testing.T) *env {
 			RateWindow: 15 * time.Minute, BaseURL: "https://tickets.example",
 		})
 	h := New(Services{Auth: auth, Organizations: services.NewOrganizations(orgs), Members: members,
-		Tickets: services.NewTickets(repositories.NewTickets(db.DB), users, nil)})
+		Tickets: services.NewTickets(repositories.NewTickets(db.DB), users, nil),
+		Exports: services.NewExports(repositories.NewTickets(db.DB),
+			services.ExportLimits{MaxRows: testMaxRows, MaxBytes: testMaxBytes}, nil)})
 	return &env{t: t, h: h, db: db, mail: box}
 }
 
