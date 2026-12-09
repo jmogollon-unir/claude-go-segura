@@ -2,7 +2,7 @@
 
 Plataforma de gestión de incidencias de soporte técnico para varias organizaciones.
 
-**Estado:** Módulo 1 (autenticación y sesiones) implementado.
+**Estado:** módulos 1 (autenticación y sesiones) y 2 (organizaciones, usuarios y roles) implementados.
 
 ## Requisitos y arranque
 
@@ -32,6 +32,8 @@ Safari y cualquier acceso remoto necesitan HTTPS (`TICKETFLOW_TLS_CERT` y `TICKE
 | `TICKETFLOW_RECOVERY_TTL` | `15m` | Vida del código de recuperación |
 | `TICKETFLOW_LOGIN_MAX_ATTEMPTS` | `5` | Intentos por correo y origen en cada ventana |
 | `TICKETFLOW_RATE_WINDOW` | `15m` | Ventana del limitador |
+| `TICKETFLOW_BASE_URL` | `http://localhost:8080` | Origen público para los enlaces de los correos. Cámbialo si cambias la dirección o activas TLS |
+| `TICKETFLOW_INVITATION_TTL` | `72h` | Vida de una invitación |
 
 ### Cuentas de prueba
 
@@ -66,12 +68,54 @@ curl -s localhost:8080/api/v1/auth/login -H 'Content-Type: application/json' \
 
 Páginas del panel: `/app/register`, `/app/login`, `/app/recovery`, `/app/recovery/reset` y `/app`.
 
+### Organizaciones y usuarios
+
+Todas requieren `Authorization: Bearer`, salvo aceptar una invitación.
+
+| Método y ruta (bajo `/api/v1`) | Quién | Cuerpo | Respuesta |
+|---|---|---|---|
+| `PATCH /auth/me` | cualquiera | `name` | `200` |
+| `POST /organizations` | global | `name` | `201` |
+| `GET /organizations`, `GET /organizations/{orgID}` | global | — | `200` |
+| `POST /organizations/{orgID}/deactivate` | global | — | `204` |
+| `GET /organizations/{orgID}/users` | global, org | — | `200` |
+| `POST /organizations/{orgID}/invitations` | global, org | `email`, `role` | `201` (sin el token) |
+| `POST /invitations/accept` | quien tenga el enlace | `token`, `name`, `password` | `201` |
+| `PUT /organizations/{orgID}/users/{userID}/role` | global, org | `role` | `200` |
+| `POST /organizations/{orgID}/users/{userID}/deactivate` | global, org | — | `200` |
+| `POST /organizations/{orgID}/users/{userID}/reactivate` | global, org | — | `200` |
+
+"global" es el administrador global y "org" el administrador de esa organización.
+
+Páginas del panel: `/app/users`, `/app/organizations/{orgID}/users` (lista y formulario de
+invitación) y `/app/invitations/accept`. El cambio de rol y la desactivación solo están en la API.
+
+### Roles y reglas
+
+| Rol | Valor | Gestión |
+|---|---|---|
+| Administrador global | `global_admin` | Organizaciones y usuarios de todas ellas. Solo se crea desde las fixtures |
+| Administrador de organización | `org_admin` | Usuarios de su organización |
+| Agente de soporte | `agent` | Ninguna |
+| Cliente | `client` | Ninguna |
+
+- Solo se pueden conceder `org_admin`, `agent` y `client`.
+- Nadie puede cambiar su propio rol ni desactivarse.
+- Un usuario desactivado, o de una organización desactivada, pierde sus sesiones y no puede
+  iniciar sesión ni recuperar la contraseña. Reactivarlo no restaura las sesiones.
+- Perder el rol de administrador o la cuenta anula las invitaciones pendientes que se emitieron.
+- El registro público crea clientes sin organización. Si se invita ese correo y su titular acepta,
+  la cuenta se incorpora a la organización, con la nueva contraseña y sin las sesiones anteriores.
+- Una cuenta que ya pertenece a otra organización no se puede mover.
+- No existe reactivación de organizaciones (no se ha pedido).
+
 ### Correo
 
 `mail.Sender` es la interfaz de envío. La única implementación guarda los mensajes en
 memoria, así que **con la aplicación en marcha no hay forma de leer el código de
 recuperación**: el flujo completo se verifica en las pruebas. No se ha añadido ningún
 endpoint ni registro que exponga el buzón, porque permitiría tomar cualquier cuenta.
+Ocurre lo mismo con los enlaces de invitación.
 
 ## Seguridad
 
@@ -85,7 +129,10 @@ endpoint ni registro que exponga el buzón, porque permitiría tomar cualquier c
 | Códigos | 60 bits, un solo uso, caducan, 5 intentos, comparación en tiempo constante; uno nuevo anula el anterior |
 | Cambio de contraseña | Revoca todas las sesiones del usuario |
 | Cookies | `HttpOnly`, `Secure`, `SameSite=Strict` |
-| CSRF | `http.CrossOriginProtection` más `SameSite` |
+| CSRF | `http.CrossOriginProtection`, `SameSite` y, en formularios autenticados, token HMAC ligado a la sesión |
+| Autorización | En la capa de servicios: sesión (401), rol (403) y pertenencia a la organización (404) |
+| Asignación masiva | Un DTO por operación con los campos permitidos; los desconocidos se rechazan (400) |
+| Invitaciones | `crypto/rand`, solo se guarda el SHA-256, un solo uso, caducan; una nueva anula la anterior; máximo 50 por administrador y ventana |
 | Cabeceras | CSP restrictiva, `nosniff`, `no-store`, HSTS con TLS |
 | Registros | Solo método, ruta, estado y duración |
 
@@ -95,6 +142,9 @@ endpoint ni registro que exponga el buzón, porque permitiría tomar cualquier c
 - El límite por correo permite que un atacante con muchas IP bloquee temporalmente una cuenta ajena.
 - No se lee `X-Forwarded-For`; detrás de un proxy inverso todos los clientes compartirían origen.
 - El registro no verifica que el correo pertenezca a quien se registra.
+- El token de invitación va en la URL: la aplicación no registra parámetros, pero un proxy
+  intermedio podría hacerlo.
+- La lista de usuarios no está paginada.
 
 ## Arquitectura
 

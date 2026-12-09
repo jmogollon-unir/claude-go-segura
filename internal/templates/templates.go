@@ -6,6 +6,8 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+
+	"ticketflow/internal/models"
 )
 
 //go:embed *.html static
@@ -18,9 +20,25 @@ type Page struct {
 	Email    string
 	Name     string
 	RoleName string
+
+	CSRF          string // token de los formularios autenticados
+	Token         string // token de invitación
+	ShowUsers     bool   // solo decide qué enlaces se muestran, no autoriza
+	Organization  models.Organization
+	Organizations []models.Organization
+	Users         []UserRow
 }
 
-var pages = parse("home", "login", "register", "recovery", "reset")
+// UserRow es una fila de la lista de usuarios.
+type UserRow struct {
+	Name     string
+	Email    string
+	RoleName string
+	Active   bool
+}
+
+var pages = parse("home", "login", "register", "recovery", "reset",
+	"organizations", "users", "accept", "error")
 
 func parse(names ...string) map[string]*template.Template {
 	out := make(map[string]*template.Template, len(names))

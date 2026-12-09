@@ -1,0 +1,29 @@
+{{define "title"}}Usuarios de {{.Organization.Name}}{{end}}
+{{define "content"}}
+<table>
+  <thead><tr><th scope="col">Nombre</th><th scope="col">Correo</th><th scope="col">Rol</th><th scope="col">Estado</th></tr></thead>
+  <tbody>
+  {{range .Users}}
+    <tr><td>{{.Name}}</td><td>{{.Email}}</td><td>{{.RoleName}}</td><td>{{if .Active}}Activo{{else}}Desactivado{{end}}</td></tr>
+  {{else}}
+    <tr><td colspan="4">No hay usuarios.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{if .Organization.Active}}
+<h2>Invitar usuario</h2>
+<form method="post" action="/app/organizations/{{.Organization.ID}}/invitations">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <label>Correo <input type="email" name="email" value="{{.Email}}" required></label>
+  <label>Rol
+    <select name="role" required>
+      <option value="client">Cliente</option>
+      <option value="agent">Agente de soporte</option>
+      <option value="org_admin">Administrador de organización</option>
+    </select>
+  </label>
+  <button type="submit">Enviar invitación</button>
+</form>
+{{else}}<p>La organización está desactivada.</p>{{end}}
+<p><a href="/app">Volver al inicio</a></p>
+{{end}}

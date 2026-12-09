@@ -60,9 +60,14 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("cargar fixtures: %w", err)
 	}
 
+	var (
+		users   = repositories.NewUsers(db.DB)
+		orgs    = repositories.NewOrganizations(db.DB)
+		mailbox = &mail.Memory{}
+	)
 	auth, err := services.NewAuth(
-		repositories.NewUsers(db.DB), repositories.NewSessions(db.DB),
-		repositories.NewRecoveryCodes(db.DB), &mail.Memory{},
+		users, repositories.NewSessions(db.DB),
+		repositories.NewRecoveryCodes(db.DB), mailbox,
 		services.Options{
 			BcryptCost:       cfg.BcryptCost,
 			TokenTTL:         cfg.TokenTTL,
@@ -74,9 +79,20 @@ func run(ctx context.Context) error {
 		return err
 	}
 
+	members := services.NewMembers(users, orgs, repositories.NewInvitations(db.DB), mailbox,
+		services.MembersOptions{
+			BcryptCost:    cfg.BcryptCost,
+			InvitationTTL: cfg.InvitationTTL,
+			AcceptLimit:   cfg.MaxLoginAttempts * 4,
+			RateWindow:    cfg.RateWindow,
+			BaseURL:       cfg.BaseURL,
+		})
+
 	server := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           handlers.New(auth),
+		Addr: cfg.Addr,
+		Handler: handlers.New(handlers.Services{
+			Auth: auth, Organizations: services.NewOrganizations(orgs), Members: members,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,

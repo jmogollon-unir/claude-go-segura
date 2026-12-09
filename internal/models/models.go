@@ -30,8 +30,29 @@ type User struct {
 	Name           string    `json:"name"`
 	PasswordHash   string    `json:"-"`
 	Role           Role      `json:"role"`
-	Active         bool      `json:"-"`
+	Active         bool      `json:"active"`
+	OrgActive      bool      `json:"-"` // true si no pertenece a ninguna organización
 	CreatedAt      time.Time `json:"created_at"`
+}
+
+// CanSignIn indica si la cuenta y su organización están activas.
+func (u User) CanSignIn() bool { return u.Active && u.OrgActive }
+
+// Organization es un cliente de la plataforma que agrupa usuarios.
+type Organization struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Active bool   `json:"active"`
+}
+
+// Invitation es una invitación pendiente. El token solo viaja por correo.
+type Invitation struct {
+	ID             int64     `json:"id"`
+	OrganizationID int64     `json:"organization_id"`
+	Email          string    `json:"email"`
+	Role           Role      `json:"role"`
+	InvitedBy      int64     `json:"-"`
+	ExpiresAt      time.Time `json:"expires_at"`
 }
 
 // RecoveryCode es un código de recuperación pendiente de consumir.

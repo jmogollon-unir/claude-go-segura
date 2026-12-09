@@ -4,7 +4,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -17,12 +19,14 @@ type Config struct {
 	SeedPassword string
 	TLSCertFile  string
 	TLSKeyFile   string
+	BaseURL      string // origen público, para los enlaces de los correos
 
 	BcryptCost       int
 	TokenTTL         time.Duration
 	RecoveryTTL      time.Duration
 	MaxLoginAttempts int
 	RateWindow       time.Duration
+	InvitationTTL    time.Duration
 }
 
 // Load construye la configuración a partir de getenv (normalmente os.Getenv).
@@ -71,6 +75,12 @@ func Load(getenv func(string) string) (Config, error) {
 		RecoveryTTL:      duration("TICKETFLOW_RECOVERY_TTL", 15*time.Minute),
 		MaxLoginAttempts: integer("TICKETFLOW_LOGIN_MAX_ATTEMPTS", 5, 1, 1000),
 		RateWindow:       duration("TICKETFLOW_RATE_WINDOW", 15*time.Minute),
+		InvitationTTL:    duration("TICKETFLOW_INVITATION_TTL", 72*time.Hour),
+		BaseURL:          strings.TrimRight(str("TICKETFLOW_BASE_URL", "http://localhost:8080"), "/"),
+	}
+	if u, err := url.Parse(cfg.BaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") ||
+		u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
+		errs = append(errs, errors.New("TICKETFLOW_BASE_URL: debe ser un origen como https://soporte.example.com"))
 	}
 	if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
 		errs = append(errs, errors.New("TICKETFLOW_TLS_CERT y TICKETFLOW_TLS_KEY deben definirse juntas"))

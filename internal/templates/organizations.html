@@ -1,0 +1,12 @@
+{{define "title"}}Organizaciones{{end}}
+{{define "content"}}
+<table>
+  <thead><tr><th scope="col">Organización</th><th scope="col">Estado</th></tr></thead>
+  <tbody>
+  {{range .Organizations}}
+    <tr><td><a href="/app/organizations/{{.ID}}/users">{{.Name}}</a></td><td>{{if .Active}}Activa{{else}}Desactivada{{end}}</td></tr>
+  {{end}}
+  </tbody>
+</table>
+<p><a href="/app">Volver al inicio</a></p>
+{{end}}

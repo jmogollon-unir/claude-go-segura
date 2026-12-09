@@ -2,6 +2,7 @@
 package handlers
 
 import (
+	"crypto/rand"
 	"errors"
 	"log/slog"
 	"math"
@@ -16,11 +17,23 @@ import (
 // maxBodyBytes limita el tamaño de cualquier petición.
 const maxBodyBytes = 16 << 10
 
-type handler struct{ auth *services.Auth }
+// Services son las dependencias de la capa HTTP.
+type Services struct {
+	Auth          *services.Auth
+	Organizations *services.Organizations
+	Members       *services.Members
+}
+
+type handler struct {
+	auth    *services.Auth
+	orgs    *services.Organizations
+	members *services.Members
+	csrfKey []byte // firma los tokens CSRF; nuevo en cada arranque
+}
 
 // New construye el manejador HTTP de la aplicación.
-func New(auth *services.Auth) http.Handler {
-	h := &handler{auth: auth}
+func New(s Services) http.Handler {
+	h := &handler{auth: s.Auth, orgs: s.Organizations, members: s.Members, csrfKey: []byte(rand.Text())}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /api/v1/auth/register", h.apiRegister)
@@ -29,6 +42,26 @@ func New(auth *services.Auth) http.Handler {
 	mux.HandleFunc("GET /api/v1/auth/me", h.apiMe)
 	mux.HandleFunc("POST /api/v1/auth/password-recovery", h.apiRecovery)
 	mux.HandleFunc("POST /api/v1/auth/password-reset", h.apiReset)
+
+	mux.HandleFunc("PATCH /api/v1/auth/me", h.apiUpdateMe)
+
+	mux.HandleFunc("POST /api/v1/organizations", h.apiCreateOrganization)
+	mux.HandleFunc("GET /api/v1/organizations", h.apiListOrganizations)
+	mux.HandleFunc("GET /api/v1/organizations/{orgID}", h.apiGetOrganization)
+	mux.HandleFunc("POST /api/v1/organizations/{orgID}/deactivate", h.apiDeactivateOrganization)
+
+	mux.HandleFunc("GET /api/v1/organizations/{orgID}/users", h.apiListUsers)
+	mux.HandleFunc("POST /api/v1/organizations/{orgID}/invitations", h.apiInvite)
+	mux.HandleFunc("PUT /api/v1/organizations/{orgID}/users/{userID}/role", h.apiChangeRole)
+	mux.HandleFunc("POST /api/v1/organizations/{orgID}/users/{userID}/deactivate", h.apiSetActive(false))
+	mux.HandleFunc("POST /api/v1/organizations/{orgID}/users/{userID}/reactivate", h.apiSetActive(true))
+	mux.HandleFunc("POST /api/v1/invitations/accept", h.apiAcceptInvitation)
+
+	mux.HandleFunc("GET /app/users", h.webUsersIndex)
+	mux.HandleFunc("GET /app/organizations/{orgID}/users", h.webUsers)
+	mux.HandleFunc("POST /app/organizations/{orgID}/invitations", h.webInvite)
+	mux.HandleFunc("GET /app/invitations/accept", h.webAcceptPage)
+	mux.HandleFunc("POST /app/invitations/accept", h.webAccept)
 
 	mux.HandleFunc("GET /app", h.webHome)
 	mux.HandleFunc("GET /app/{$}", h.webHome)
@@ -55,6 +88,7 @@ func classify(w http.ResponseWriter, r *http.Request, err error) (int, string, s
 		invalid *services.ValidationError
 		limited *services.RateLimitError
 		tooBig  *http.MaxBytesError
+		clash   *services.ConflictError
 	)
 	switch {
 	case errors.As(err, &invalid):
@@ -68,12 +102,30 @@ func classify(w http.ResponseWriter, r *http.Request, err error) (int, string, s
 		return http.StatusUnauthorized, "invalid_credentials", err.Error()
 	case errors.Is(err, services.ErrUnauthorized):
 		return http.StatusUnauthorized, "unauthorized", err.Error()
+	case errors.As(err, &clash):
+		return http.StatusConflict, "conflict", clash.Message
+	case errors.Is(err, services.ErrForbidden):
+		return http.StatusForbidden, "forbidden", err.Error()
+	case errors.Is(err, services.ErrNotFound):
+		return http.StatusNotFound, "not_found", err.Error()
+	case errors.Is(err, services.ErrInvalidInvitation):
+		return http.StatusBadRequest, "invalid_invitation", err.Error()
 	case errors.Is(err, services.ErrInvalidCode):
 		return http.StatusBadRequest, "invalid_code", err.Error()
 	default:
 		slog.ErrorContext(r.Context(), "error interno", "path", r.URL.Path, "error", err)
 		return http.StatusInternalServerError, "internal_error", "se ha producido un error interno"
 	}
+}
+
+// pathID lee un identificador de la ruta; si no es válido devuelve 0, que no
+// corresponde a ningún registro.
+func pathID(r *http.Request, name string) int64 {
+	id, err := strconv.ParseInt(r.PathValue(name), 10, 64)
+	if err != nil || id < 1 {
+		return 0
+	}
+	return id
 }
 
 // clientIP usa la dirección de la conexión. No se confía en X-Forwarded-For,

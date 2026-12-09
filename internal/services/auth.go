@@ -120,7 +120,7 @@ func (a *Auth) Login(ctx context.Context, ip, email, password string, kind model
 	if err != nil && !errors.Is(err, repositories.ErrNotFound) {
 		return Token{}, err
 	}
-	known := err == nil && user.Active && user.PasswordHash != ""
+	known := err == nil && user.CanSignIn() && user.PasswordHash != ""
 	hash := a.dummyHash
 	if known {
 		hash = []byte(user.PasswordHash)
@@ -174,7 +174,7 @@ func (a *Auth) RequestRecovery(ctx context.Context, ip, email string) error {
 		return err
 	}
 	user, err := a.users.ByEmail(ctx, email)
-	if errors.Is(err, repositories.ErrNotFound) || (err == nil && !user.Active) {
+	if errors.Is(err, repositories.ErrNotFound) || (err == nil && !user.CanSignIn()) {
 		return nil
 	}
 	if err != nil {
@@ -211,7 +211,7 @@ func (a *Auth) ResetPassword(ctx context.Context, ip, email, code, password stri
 		return fmt.Errorf("calcular el hash: %w", err)
 	}
 	user, err := a.users.ByEmail(ctx, email)
-	if errors.Is(err, repositories.ErrNotFound) || (err == nil && !user.Active) {
+	if errors.Is(err, repositories.ErrNotFound) || (err == nil && !user.CanSignIn()) {
 		return ErrInvalidCode
 	}
 	if err != nil {
@@ -291,4 +291,18 @@ func digest(secret string) []byte {
 // equalDigest compara en tiempo constante.
 func equalDigest(a, b []byte) bool {
 	return subtle.ConstantTimeCompare(a, b) == 1
+}
+
+// UpdateProfile cambia los datos que un usuario puede editar de sí mismo. Solo
+// el nombre: rol, organización, correo y estado quedan fuera por construcción.
+func (a *Auth) UpdateProfile(ctx context.Context, user models.User, name string) (models.User, error) {
+	name = strings.TrimSpace(name)
+	if err := validateName(name); err != nil {
+		return models.User{}, err
+	}
+	if err := a.users.UpdateName(ctx, user.ID, name); err != nil {
+		return models.User{}, err
+	}
+	user.Name = name
+	return user, nil
 }

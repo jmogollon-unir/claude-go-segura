@@ -5,7 +5,9 @@
   <dt>Correo</dt><dd>{{.Email}}</dd>
   <dt>Rol</dt><dd>{{.RoleName}}</dd>
 </dl>
+{{if .ShowUsers}}<p><a href="/app/users">Usuarios</a></p>{{end}}
 <form method="post" action="/app/logout">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   <button type="submit">Cerrar sesión</button>
 </form>
 {{end}}

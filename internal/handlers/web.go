@@ -2,6 +2,9 @@ package handlers
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -62,6 +65,8 @@ func (h *handler) webLoginPage(w http.ResponseWriter, r *http.Request) {
 		data.Notice = registerMessage
 	case "reset":
 		data.Notice = resetMessage
+	case "accepted":
+		data.Notice = acceptedMessage
 	}
 	render(w, http.StatusOK, "login", data)
 }
@@ -98,33 +103,73 @@ func (h *handler) webLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/app", http.StatusSeeOther)
 }
 
-func (h *handler) webHome(w http.ResponseWriter, r *http.Request) {
+// webSession autentica la cookie del panel. Si no es válida, redirige al inicio
+// de sesión y devuelve false.
+func (h *handler) webSession(w http.ResponseWriter, r *http.Request) (models.User, string, bool) {
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil {
 		http.Redirect(w, r, "/app/login", http.StatusSeeOther)
-		return
+		return models.User{}, "", false
 	}
 	user, err := h.auth.Authenticate(r.Context(), cookie.Value, models.SessionWeb)
 	if errors.Is(err, services.ErrUnauthorized) {
 		setSessionCookie(w, "", time.Time{}, -1)
 		http.Redirect(w, r, "/app/login", http.StatusSeeOther)
-		return
+		return models.User{}, "", false
 	}
 	if err != nil {
-		renderError(w, r, "login", templates.Page{}, err)
+		webFail(w, r, err)
+		return models.User{}, "", false
+	}
+	return user, cookie.Value, true
+}
+
+// csrfToken deriva de la sesión un token que otro origen no puede conocer.
+func (h *handler) csrfToken(session string) string {
+	mac := hmac.New(sha256.New, h.csrfKey)
+	mac.Write([]byte(session))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// webPost autentica un formulario del panel y exige su token CSRF.
+func (h *handler) webPost(w http.ResponseWriter, r *http.Request) (models.User, string, bool) {
+	user, session, ok := h.webSession(w, r)
+	if !ok || !parseForm(w, r) {
+		return models.User{}, "", false
+	}
+	if !hmac.Equal([]byte(r.PostForm.Get("csrf_token")), []byte(h.csrfToken(session))) {
+		render(w, http.StatusForbidden, "error", templates.Page{
+			Error: "El formulario ha caducado. Vuelve a cargar la página.",
+		})
+		return models.User{}, "", false
+	}
+	return user, session, true
+}
+
+func webFail(w http.ResponseWriter, r *http.Request, err error) {
+	renderError(w, r, "error", templates.Page{}, err)
+}
+
+func (h *handler) webHome(w http.ResponseWriter, r *http.Request) {
+	user, session, ok := h.webSession(w, r)
+	if !ok {
 		return
 	}
 	render(w, http.StatusOK, "home", templates.Page{
 		Name: user.Name, Email: user.Email, RoleName: roleNames[user.Role],
+		CSRF:      h.csrfToken(session),
+		ShowUsers: user.Role == models.RoleOrgAdmin || user.Role == models.RoleGlobalAdmin,
 	})
 }
 
 func (h *handler) webLogout(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		if err := h.auth.Logout(r.Context(), cookie.Value); err != nil {
-			renderError(w, r, "login", templates.Page{}, err)
-			return
-		}
+	_, session, ok := h.webPost(w, r)
+	if !ok {
+		return
+	}
+	if err := h.auth.Logout(r.Context(), session); err != nil {
+		webFail(w, r, err)
+		return
 	}
 	setSessionCookie(w, "", time.Time{}, -1)
 	http.Redirect(w, r, "/app/login", http.StatusSeeOther)

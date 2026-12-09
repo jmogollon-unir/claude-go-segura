@@ -6,3 +6,7 @@ button { padding: .5rem 1rem; }
 .error { color: #a40000; }
 .notice { color: #0a5c2b; }
 .hint { font-size: .85rem; color: #555; }
+main:has(table) { max-width: 48rem; }
+table { width: 100%; border-collapse: collapse; margin-bottom: 2rem; }
+th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid #ddd; }
+select { display: block; width: 100%; padding: .5rem; margin-top: .25rem; }

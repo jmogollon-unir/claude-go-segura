@@ -1,6 +1,7 @@
 CREATE TABLE organizations (
-    id   INTEGER PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE
+    id     INTEGER PRIMARY KEY,
+    name   TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    active INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE users (
@@ -31,4 +32,15 @@ CREATE TABLE recovery_codes (
     expires_at INTEGER NOT NULL,
     used_at    INTEGER,
     attempts   INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE invitations (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    organization_id INTEGER NOT NULL REFERENCES organizations(id),
+    email           TEXT NOT NULL,
+    role            TEXT NOT NULL CHECK (role IN ('org_admin', 'agent', 'client')),
+    token_hash      BLOB NOT NULL UNIQUE,
+    invited_by      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at      INTEGER NOT NULL,
+    used_at         INTEGER
 );

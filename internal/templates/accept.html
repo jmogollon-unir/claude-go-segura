@@ -1,0 +1,10 @@
+{{define "title"}}Aceptar invitación{{end}}
+{{define "content"}}
+<form method="post" action="/app/invitations/accept">
+  <input type="hidden" name="token" value="{{.Token}}">
+  <label>Nombre <input type="text" name="name" value="{{.Name}}" maxlength="100" autocomplete="name" required></label>
+  <label>Contraseña <input type="password" name="password" minlength="12" autocomplete="new-password" required></label>
+  <p class="hint">Mínimo 12 caracteres, combinando al menos 3 de: minúsculas, mayúsculas, números y símbolos.</p>
+  <button type="submit">Crear mi cuenta</button>
+</form>
+{{end}}

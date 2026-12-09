@@ -20,7 +20,7 @@ func (r *Sessions) Create(ctx context.Context, tokenHash []byte, user models.Use
 	kind models.SessionKind, now, expiresAt time.Time) error {
 	res, err := r.db.ExecContext(ctx,
 		`INSERT INTO sessions (token_hash, user_id, kind, expires_at, created_at)
-		 SELECT ?, id, ?, ?, ? FROM users WHERE id = ? AND password_hash = ? AND active = 1`,
+		 SELECT ?, u.id, ?, ?, ? FROM users u WHERE u.id = ? AND u.password_hash = ? AND `+canSignIn,
 		tokenHash, kind, expiresAt.Unix(), now.Unix(), user.ID, user.PasswordHash)
 	if err != nil {
 		return err
@@ -40,7 +40,7 @@ func (r *Sessions) User(ctx context.Context, tokenHash []byte, kind models.Sessi
 	now time.Time) (models.User, error) {
 	return scanUser(r.db.QueryRowContext(ctx,
 		`SELECT `+userColumns+` FROM sessions s JOIN users u ON u.id = s.user_id
-		 WHERE s.token_hash = ? AND s.kind = ? AND s.expires_at > ? AND u.active = 1`,
+		 WHERE s.token_hash = ? AND s.kind = ? AND s.expires_at > ? AND `+canSignIn,
 		tokenHash, kind, now.Unix()))
 }
 

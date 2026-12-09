@@ -44,7 +44,7 @@ func setup(t *testing.T) (http.Handler, *mail.Memory) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(auth), box
+	return New(Services{Auth: auth}), box
 }
 
 func call(h http.Handler, method, path, body string, headers map[string]string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
@@ -211,7 +211,11 @@ func TestWebFlowAndCookieFlags(t *testing.T) {
 	expect(t, call(h, "GET", "/api/v1/auth/me", "",
 		map[string]string{"Authorization": "Bearer " + session.Value}), http.StatusUnauthorized)
 
-	expect(t, postForm(h, "/app/logout", nil, session), http.StatusSeeOther)
+	token := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`).FindStringSubmatch(rec.Body.String())
+	if token == nil {
+		t.Fatal("el formulario no lleva token CSRF")
+	}
+	expect(t, postForm(h, "/app/logout", url.Values{"csrf_token": {token[1]}}, session), http.StatusSeeOther)
 	expect(t, call(h, "GET", "/app", "", nil, session), http.StatusSeeOther)
 
 	rec = postForm(h, "/app/recovery", url.Values{"email": {testEmail}})
