@@ -64,23 +64,27 @@ func seeded(t *testing.T) *env {
 
 	box := &mail.Memory{}
 	users, orgs := repositories.NewUsers(db.DB), repositories.NewOrganizations(db.DB)
+	auditor := services.NewAuditor(repositories.NewAudit(db.DB), nil)
+	notifier := services.NewNotifier(repositories.NewNotifications(db.DB), users, box, "https://tickets.example", nil)
 	auth, err := services.NewAuth(users, repositories.NewSessions(db.DB),
-		repositories.NewRecoveryCodes(db.DB), box, services.Options{
+		repositories.NewRecoveryCodes(db.DB), box, auditor, services.Options{
 			BcryptCost: bcrypt.MinCost, TokenTTL: time.Hour, RecoveryTTL: 15 * time.Minute,
 			MaxLoginAttempts: 20, RateWindow: 15 * time.Minute,
 		})
 	if err != nil {
 		t.Fatal(err)
 	}
-	members := services.NewMembers(users, orgs, repositories.NewInvitations(db.DB), box,
+	members := services.NewMembers(users, orgs, repositories.NewInvitations(db.DB), box, auditor, notifier,
 		services.MembersOptions{
 			BcryptCost: bcrypt.MinCost, InvitationTTL: time.Hour, AcceptLimit: 50,
 			RateWindow: 15 * time.Minute, BaseURL: "https://tickets.example",
 		})
-	h := New(Services{Auth: auth, Organizations: services.NewOrganizations(orgs), Members: members,
-		Tickets: services.NewTickets(repositories.NewTickets(db.DB), users, nil),
-		Exports: services.NewExports(repositories.NewTickets(db.DB),
-			services.ExportLimits{MaxRows: testMaxRows, MaxBytes: testMaxBytes}, nil)})
+	tickets := repositories.NewTickets(db.DB)
+	h := New(Services{Auth: auth, Organizations: services.NewOrganizations(orgs, auditor), Members: members,
+		Tickets: services.NewTickets(tickets, users, auditor, notifier, nil),
+		Exports: services.NewExports(tickets, auditor,
+			services.ExportLimits{MaxRows: testMaxRows, MaxBytes: testMaxBytes}, nil),
+		Audit: auditor, Notifications: notifier})
 	return &env{t: t, h: h, db: db, mail: box}
 }
 

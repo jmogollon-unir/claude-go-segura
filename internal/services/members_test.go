@@ -26,7 +26,9 @@ func invite(t *testing.T) (*fixture, *Members, models.User, func(email string) s
 		t.Fatal(err)
 	}
 	members := NewMembers(repositories.NewUsers(f.db.DB), repositories.NewOrganizations(f.db.DB),
-		repositories.NewInvitations(f.db.DB), f.mail, MembersOptions{
+		repositories.NewInvitations(f.db.DB), f.mail, f.auth.audit,
+		NewNotifier(repositories.NewNotifications(f.db.DB), repositories.NewUsers(f.db.DB), f.mail,
+			"https://tickets.example", f.clock), MembersOptions{
 			BcryptCost: bcrypt.MinCost, InvitationTTL: time.Hour, AcceptLimit: 100,
 			RateWindow: 15 * time.Minute, BaseURL: "https://tickets.example", Now: f.clock,
 		})

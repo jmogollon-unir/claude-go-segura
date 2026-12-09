@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"ticketflow/internal/models"
@@ -44,10 +45,15 @@ func (r *Sessions) User(ctx context.Context, tokenHash []byte, kind models.Sessi
 		tokenHash, kind, now.Unix()))
 }
 
-// Delete elimina una sesión.
-func (r *Sessions) Delete(ctx context.Context, tokenHash []byte) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
-	return err
+// Delete elimina una sesión y devuelve su usuario; ErrNotFound si no existía.
+func (r *Sessions) Delete(ctx context.Context, tokenHash []byte) (int64, error) {
+	var userID int64
+	err := r.db.QueryRowContext(ctx,
+		`DELETE FROM sessions WHERE token_hash = ? RETURNING user_id`, tokenHash).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return userID, err
 }
 
 // DeleteExpired purga las sesiones caducadas.

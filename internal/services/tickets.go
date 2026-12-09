@@ -67,17 +67,20 @@ type TicketPage struct {
 
 // Tickets gestiona los tickets y decide quién puede hacer qué con ellos.
 type Tickets struct {
-	repo  *repositories.Tickets
-	users *repositories.Users
-	now   func() time.Time
+	repo     *repositories.Tickets
+	users    *repositories.Users
+	audit    *Auditor
+	notifier *Notifier
+	now      func() time.Time
 }
 
 // NewTickets crea el servicio de tickets; now nil usa time.Now.
-func NewTickets(repo *repositories.Tickets, users *repositories.Users, now func() time.Time) *Tickets {
+func NewTickets(repo *repositories.Tickets, users *repositories.Users, audit *Auditor,
+	notifier *Notifier, now func() time.Time) *Tickets {
 	if now == nil {
 		now = time.Now
 	}
-	return &Tickets{repo: repo, users: users, now: now}
+	return &Tickets{repo: repo, users: users, audit: audit, notifier: notifier, now: now}
 }
 
 // scopeFor devuelve lo que el actor puede ver; false si no puede ver nada.
@@ -153,7 +156,13 @@ func (s *Tickets) Create(ctx context.Context, actor models.User, in TicketInput)
 	if errors.Is(err, repositories.ErrNotFound) {
 		return none, &ConflictError{"la organización no existe o está desactivada"}
 	}
-	return t, err
+	if err != nil {
+		return t, err
+	}
+	s.audit.record(ctx, entry(actor.ID, ActionTicketCreate, entityTicket, t.ID, &t.OrganizationID,
+		map[string]any{"title": t.Title, "priority": t.Priority, "status": t.Status,
+			"category": t.Category, "tags": t.Tags}))
+	return t, nil
 }
 
 // Update modifica los campos editables.
@@ -161,12 +170,40 @@ func (s *Tickets) Update(ctx context.Context, actor models.User, id int64, chang
 	if changes == (TicketChanges{}) {
 		return models.Ticket{}, &ValidationError{"no se ha indicado ningún campo"}
 	}
-	return s.change(ctx, actor, id, func(t *models.Ticket) error {
+	var before models.Ticket
+	t, err := s.change(ctx, actor, id, func(t *models.Ticket) error {
 		if !IsStaff(actor) && t.Status == models.StatusClosed {
 			return &ConflictError{"el ticket está cerrado; reábrelo para editarlo"}
 		}
+		before = *t
 		return apply(t, changes)
 	})
+	if err != nil {
+		return t, err
+	}
+	if diff := ticketDiff(before, t); len(diff) > 0 {
+		s.audit.record(ctx, entry(actor.ID, ActionTicketUpdate, entityTicket, t.ID, &t.OrganizationID, diff))
+	}
+	return t, nil
+}
+
+// ticketDiff describe qué cambió. De la descripción solo consta que cambió: es
+// texto libre que puede contener datos personales.
+func ticketDiff(before, after models.Ticket) map[string]any {
+	diff := map[string]any{}
+	compare := func(field string, from, to any, equal bool) {
+		if !equal {
+			diff[field] = map[string]any{"from": from, "to": to}
+		}
+	}
+	compare("title", before.Title, after.Title, before.Title == after.Title)
+	compare("priority", before.Priority, after.Priority, before.Priority == after.Priority)
+	compare("category", before.Category, after.Category, before.Category == after.Category)
+	compare("tags", before.Tags, after.Tags, slices.Equal(before.Tags, after.Tags))
+	if before.Description != after.Description {
+		diff["description"] = map[string]any{"changed": true}
+	}
+	return diff
 }
 
 // SetStatus cambia el estado. Un cliente solo puede cerrar sus tickets, o
@@ -175,13 +212,21 @@ func (s *Tickets) SetStatus(ctx context.Context, actor models.User, id int64, st
 	if !slices.Contains(models.Statuses, status) {
 		return models.Ticket{}, &ValidationError{"el estado debe ser open, in_progress, on_hold, resolved o closed"}
 	}
-	return s.change(ctx, actor, id, func(t *models.Ticket) error {
+	var previous models.Status
+	t, err := s.change(ctx, actor, id, func(t *models.Ticket) error {
 		if !IsStaff(actor) && !clientMayMove(t.Status, status) {
 			return ErrNotFound
 		}
-		t.Status = status
+		previous, t.Status = t.Status, status
 		return nil
 	})
+	if err != nil || previous == status {
+		return t, err
+	}
+	s.audit.record(ctx, entry(actor.ID, ActionTicketStatus, entityTicket, t.ID, &t.OrganizationID,
+		map[string]any{"from": previous, "to": status}))
+	s.notifier.statusChanged(ctx, actor.ID, t)
+	return t, nil
 }
 
 func clientMayMove(from, to models.Status) bool {
@@ -210,12 +255,21 @@ func (s *Tickets) Assign(ctx context.Context, actor models.User, id int64, assig
 	if !ok || !IsStaff(actor) {
 		return models.Ticket{}, ErrNotFound
 	}
-	t, err := s.repo.Assign(ctx, scope, id, assigneeID, s.now())
+	t, previous, err := s.repo.Assign(ctx, scope, id, assigneeID, s.now())
 	if errors.Is(err, repositories.ErrInvalidAssignee) {
 		// Mismo mensaje para un usuario inexistente o de otra organización.
 		return models.Ticket{}, &ValidationError{"el agente indicado no es válido"}
 	}
-	return t, notFound(err)
+	if err != nil {
+		return t, notFound(err)
+	}
+	if sameID(previous, t.AssigneeID) {
+		return t, nil
+	}
+	s.audit.record(ctx, entry(actor.ID, ActionTicketAssign, entityTicket, t.ID, &t.OrganizationID,
+		map[string]any{"from": previous, "to": t.AssigneeID}))
+	s.notifier.ticketAssigned(ctx, actor.ID, t)
+	return t, nil
 }
 
 // Delete elimina un ticket; solo administradores.
@@ -224,7 +278,13 @@ func (s *Tickets) Delete(ctx context.Context, actor models.User, id int64) error
 	if !ok || (actor.Role != models.RoleGlobalAdmin && actor.Role != models.RoleOrgAdmin) {
 		return ErrNotFound
 	}
-	return notFound(s.repo.Delete(ctx, scope, id))
+	t, err := s.repo.Delete(ctx, scope, id)
+	if err != nil {
+		return notFound(err)
+	}
+	s.audit.record(ctx, entry(actor.ID, ActionTicketDelete, entityTicket, t.ID, &t.OrganizationID,
+		map[string]any{"title": t.Title, "status": t.Status}))
+	return nil
 }
 
 // CountByStatus cuenta por estado los tickets visibles para el actor.
@@ -272,16 +332,8 @@ func (s *Tickets) List(ctx context.Context, actor models.User, q TicketQuery) (T
 		return page, err
 	}
 
-	if q.Page != "" {
-		if page.Page, err = strconv.Atoi(q.Page); err != nil || page.Page < 1 || page.Page > maxPage {
-			return page, &ValidationError{"el parámetro page no es válido"}
-		}
-	}
-	if q.PageSize != "" {
-		if page.PageSize, err = strconv.Atoi(q.PageSize); err != nil || page.PageSize < 1 {
-			return page, &ValidationError{"el parámetro page_size no es válido"}
-		}
-		page.PageSize = min(page.PageSize, MaxPageSize)
+	if page.Page, page.PageSize, err = parsePage(q.Page, q.PageSize); err != nil {
+		return page, err
 	}
 
 	scope, ok := scopeFor(actor)
@@ -442,4 +494,11 @@ func apply(t *models.Ticket, c TicketChanges) error {
 		t.Tags = tags
 	}
 	return nil
+}
+
+func sameID(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }

@@ -3,6 +3,7 @@ package handlers
 import (
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"time"
 )
@@ -13,6 +14,10 @@ func secureHeaders(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy",
 			"default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=()")
 		h.Set("Referrer-Policy", "same-origin")
 		if r.TLS != nil {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
@@ -41,7 +46,7 @@ func logRequests(next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		slog.InfoContext(r.Context(), "petición", "method", r.Method, "path", r.URL.Path,
+		slog.InfoContext(r.Context(), "petición", "method", r.Method, "route", r.Pattern, "path", r.URL.Path,
 			"status", rec.status, "duration", time.Since(start))
 	})
 }
@@ -53,8 +58,9 @@ func recoverPanics(next http.Handler) http.Handler {
 				if v == http.ErrAbortHandler {
 					panic(v)
 				}
-				slog.ErrorContext(r.Context(), "pánico", "path", r.URL.Path, "value", v)
-				http.Error(w, "se ha producido un error interno", http.StatusInternalServerError)
+				slog.ErrorContext(r.Context(), "pánico", "path", r.URL.Path, "value", v,
+					"stack", string(debug.Stack()))
+				writeErrorBody(w, http.StatusInternalServerError, "internal_error", "se ha producido un error interno")
 			}
 		}()
 		next.ServeHTTP(w, r)

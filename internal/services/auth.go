@@ -49,6 +49,7 @@ type Auth struct {
 	sessions  *repositories.Sessions
 	codes     *repositories.RecoveryCodes
 	mailer    mail.Sender
+	audit     *Auditor
 	opts      Options
 	limits    *limiter
 	dummyHash []byte
@@ -56,7 +57,7 @@ type Auth struct {
 
 // NewAuth crea el servicio de autenticación.
 func NewAuth(users *repositories.Users, sessions *repositories.Sessions,
-	codes *repositories.RecoveryCodes, mailer mail.Sender, opts Options) (*Auth, error) {
+	codes *repositories.RecoveryCodes, mailer mail.Sender, audit *Auditor, opts Options) (*Auth, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
@@ -66,7 +67,7 @@ func NewAuth(users *repositories.Users, sessions *repositories.Sessions,
 		return nil, fmt.Errorf("preparar el servicio de autenticación: %w", err)
 	}
 	return &Auth{
-		users: users, sessions: sessions, codes: codes, mailer: mailer, opts: opts,
+		users: users, sessions: sessions, codes: codes, mailer: mailer, audit: audit, opts: opts,
 		limits: newLimiter(opts.RateWindow, opts.Now), dummyHash: dummy,
 	}, nil
 }
@@ -105,7 +106,11 @@ func (a *Auth) Register(ctx context.Context, ip, email, name, password string) e
 		})
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	a.audit.record(ctx, entry(user.ID, ActionRegister, entityUser, user.ID, nil, nil))
+	return nil
 }
 
 // Login verifica las credenciales y emite un token del tipo indicado.
@@ -127,6 +132,13 @@ func (a *Auth) Login(ctx context.Context, ip, email, password string, kind model
 	}
 	// bcrypt rechaza más de 72 bytes; ninguna contraseña válida los supera.
 	if bcrypt.CompareHashAndPassword(hash, []byte(password)) != nil || !known {
+		// Sin actor: quien falla no ha demostrado quién es.
+		details := map[string]any{"email": email, "channel": kind}
+		if err == nil {
+			a.audit.record(ctx, entry(0, ActionLoginFailed, entityUser, user.ID, user.OrganizationID, details))
+		} else {
+			a.audit.record(ctx, entry(0, ActionLoginFailed, entityUser, 0, nil, details))
+		}
 		return Token{}, ErrInvalidCredentials
 	}
 
@@ -143,6 +155,8 @@ func (a *Auth) Login(ctx context.Context, ip, email, password string, kind model
 		return Token{}, err
 	}
 	release()
+	a.audit.record(ctx, entry(user.ID, ActionLogin, entityUser, user.ID, user.OrganizationID,
+		map[string]any{"channel": kind}))
 	return token, nil
 }
 
@@ -160,7 +174,19 @@ func (a *Auth) Authenticate(ctx context.Context, token string, kind models.Sessi
 
 // Logout revoca un token.
 func (a *Auth) Logout(ctx context.Context, token string) error {
-	return a.sessions.Delete(ctx, digest(token))
+	userID, err := a.sessions.Delete(ctx, digest(token))
+	if errors.Is(err, repositories.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	user, err := a.users.ByID(context.WithoutCancel(ctx), userID)
+	if err != nil {
+		return err
+	}
+	a.audit.record(ctx, entry(user.ID, ActionLogout, entityUser, user.ID, user.OrganizationID, nil))
+	return nil
 }
 
 // RequestRecovery envía un código de un solo uso si el correo está registrado.
@@ -190,6 +216,7 @@ func (a *Auth) RequestRecovery(ctx context.Context, ip, email string) error {
 		Body: fmt.Sprintf("Tu código de recuperación es: %s\nCaduca en %s y solo puede usarse una vez.",
 			code, a.opts.RecoveryTTL),
 	})
+	a.audit.record(ctx, entry(0, ActionRecoveryRequested, entityUser, user.ID, user.OrganizationID, nil))
 	return nil
 }
 
@@ -242,6 +269,7 @@ func (a *Auth) ResetPassword(ctx context.Context, ip, email, code, password stri
 	}
 	release()
 	a.limits.clear("login:pair:" + ip + "|" + email)
+	a.audit.record(ctx, entry(user.ID, ActionPasswordReset, entityUser, user.ID, user.OrganizationID, nil))
 	return nil
 }
 
@@ -304,5 +332,7 @@ func (a *Auth) UpdateProfile(ctx context.Context, user models.User, name string)
 		return models.User{}, err
 	}
 	user.Name = name
+	a.audit.record(ctx, entry(user.ID, ActionProfileUpdate, entityUser, user.ID, user.OrganizationID,
+		map[string]any{"fields": []string{"name"}}))
 	return user, nil
 }

@@ -183,3 +183,8 @@ func (r *Users) ListAgents(ctx context.Context, orgID *int64) ([]models.User, er
 	}
 	return users, rows.Err()
 }
+
+// ByID busca un usuario por su identificador.
+func (r *Users) ByID(ctx context.Context, id int64) (models.User, error) {
+	return scanUser(r.db.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users u WHERE u.id = ?`, id))
+}

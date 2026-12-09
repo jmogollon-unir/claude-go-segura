@@ -2,7 +2,7 @@
 
 Plataforma de gestión de incidencias de soporte técnico para varias organizaciones.
 
-**Estado:** módulos 1 (autenticación y sesiones), 2 (organizaciones, usuarios y roles), 3 (tickets) y 4 (reportes y exportación) implementados.
+**Estado:** módulos 1 (autenticación y sesiones), 2 (organizaciones, usuarios y roles), 3 (tickets), 4 (reportes y exportación) y 5 (auditoría, logs y notificaciones) implementados.
 
 ## Requisitos y arranque
 
@@ -34,6 +34,7 @@ Safari y cualquier acceso remoto necesitan HTTPS (`TICKETFLOW_TLS_CERT` y `TICKE
 | `TICKETFLOW_RATE_WINDOW` | `15m` | Ventana del limitador |
 | `TICKETFLOW_BASE_URL` | `http://localhost:8080` | Origen público para los enlaces de los correos. Cámbialo si cambias la dirección o activas TLS |
 | `TICKETFLOW_INVITATION_TTL` | `72h` | Vida de una invitación |
+| `TICKETFLOW_LOG_LEVEL` | `info` | `debug`, `info`, `warn` o `error` |
 | `TICKETFLOW_EXPORT_MAX_ROWS` | `5000` | Filas máximas por exportación (hasta 20000) |
 | `TICKETFLOW_EXPORT_MAX_BYTES` | `10485760` | Tamaño máximo de cada archivo generado (hasta 50 MiB) |
 
@@ -194,6 +195,53 @@ curl -s -o resumen.zip "localhost:8080/api/v1/exports/tickets?format=zip&status=
   -H "Authorization: Bearer $TOKEN"
 ```
 
+### Auditoría
+
+| Método y ruta | Quién | Parámetros |
+|---|---|---|
+| `GET /api/v1/audit` | administradores | `action`, `actor_id`, `page`, `page_size` (máximo 100) |
+| `GET /app/audit` | administradores | `action`, `page` |
+
+El administrador global ve todo; el de organización, lo relativo a la suya. Cada entrada tiene
+usuario, fecha, acción, objeto y datos del cambio.
+
+| Área | Acciones |
+|---|---|
+| Sesiones | `auth.login`, `auth.login_failed`, `auth.logout`, `auth.recovery_requested`, `auth.password_reset` |
+| Usuarios | `user.register`, `user.profile_update`, `user.invite`, `user.invitation_accept`, `user.role_change`, `user.deactivate`, `user.reactivate` |
+| Organizaciones | `organization.create`, `organization.deactivate` |
+| Tickets | `ticket.create`, `ticket.update`, `ticket.status_change`, `ticket.assign`, `ticket.delete` |
+| Exportaciones | `export.tickets`, `export.report` |
+
+- Solo inserción: no hay rutas para modificar ni borrar, y la base de datos rechaza `UPDATE` y
+  `DELETE` sobre la tabla mediante disparadores.
+- Los correos se guardan enmascarados y de las descripciones solo consta que cambiaron.
+- Una exportación que no pueda auditarse no se entrega. El resto de entradas se escribe justo
+  después de la operación, no en la misma transacción; un fallo queda en el log.
+- Las exportaciones se asocian a la organización de quien exporta: las del administrador global
+  solo las ve él.
+
+### Log de la aplicación
+
+JSON, una línea por evento, en la salida de error. El saneado se aplica en un único punto
+(`internal/logging`) a todos los mensajes y atributos: elimina saltos de línea y caracteres de
+control, enmascara correos (`l***@example.com`) y oculta contraseñas, tokens, códigos, cookies y
+cabeceras de autorización. No se registran cuerpos, cabeceras ni parámetros de las peticiones.
+
+### Notificaciones
+
+`GET /api/v1/notifications` (`page`, `page_size`) devuelve las del usuario autenticado.
+
+| Evento | Destinatarios |
+|---|---|
+| Ticket asignado | el agente asignado |
+| Cambio de estado | el creador y el agente asignado |
+| Invitación | el correo invitado (y aviso en la aplicación si ya tiene cuenta) |
+
+Quien hace el cambio no se notifica a sí mismo, ni se avisa a cuentas inactivas. Los correos solo
+llevan el número del ticket, el estado y un enlace; nunca títulos, descripciones ni nombres. El de
+invitación incluye únicamente el enlace de un solo uso.
+
 ### Correo
 
 `mail.Sender` es la interfaz de envío. La única implementación guarda los mensajes en
@@ -222,8 +270,9 @@ Ocurre lo mismo con los enlaces de invitación.
 | Inyección de fórmulas | Apóstrofo ante `=`, `+`, `-`, `@` o tabulador al inicio de la celda o tras `;` y tabulador; saltos de línea convertidos en espacios |
 | Asignación masiva | Un DTO por operación con los campos permitidos; los desconocidos se rechazan (400) |
 | Invitaciones | `crypto/rand`, solo se guarda el SHA-256, un solo uso, caducan; una nueva anula la anterior; máximo 50 por administrador y ventana |
-| Cabeceras | CSP restrictiva, `nosniff`, `no-store`, HSTS con TLS |
-| Registros | Solo método, ruta, estado y duración |
+| Cabeceras | En todas las respuestas: CSP restrictiva, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, aislamiento de origen y `no-store` (salvo estáticos); HSTS con TLS |
+| Registros | JSON saneado: sin secretos, correos enmascarados, sin caracteres de control |
+| Errores | Mensajes genéricos al cliente; trazas y detalles solo en el log del servidor |
 
 ### Limitaciones conocidas
 
@@ -234,6 +283,8 @@ Ocurre lo mismo con los enlaces de invitación.
 - El token de invitación va en la URL: la aplicación no registra parámetros, pero un proxy
   intermedio podría hacerlo.
 - La lista de usuarios no está paginada.
+- La auditoría y las notificaciones viven en memoria: se pierden al reiniciar y crecen sin purga.
+  Los inicios de sesión fallidos se auditan, acotados solo por el limitador de intentos.
 - El PDF usa las fuentes estándar (cp1252): cubre el español, pero otros alfabetos o emojis salen como puntos.
 - Las exportaciones se generan en memoria y no hay límite de exportaciones simultáneas.
 - La búsqueda recorre los tickets sin índice de texto completo: suficiente para este tamaño.
@@ -250,6 +301,7 @@ internal/repositories/ consultas SQL
 internal/services/    reglas de negocio y seguridad
 internal/mail/        interfaz de correo
 internal/export/      generación de CSV, PDF y ZIP
+internal/logging/     log estructurado y saneado
 internal/handlers/    API REST, panel web y middleware
 internal/templates/   plantillas HTML y CSS (embebidas)
 fixtures/             datos de prueba en JSON

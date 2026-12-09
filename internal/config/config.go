@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ type Config struct {
 	InvitationTTL    time.Duration
 	ExportMaxRows    int
 	ExportMaxBytes   int
+	LogLevel         slog.Level
 }
 
 // Load construye la configuración a partir de getenv (normalmente os.Getenv).
@@ -81,6 +83,9 @@ func Load(getenv func(string) string) (Config, error) {
 		RateWindow:       duration("TICKETFLOW_RATE_WINDOW", 15*time.Minute),
 		InvitationTTL:    duration("TICKETFLOW_INVITATION_TTL", 72*time.Hour),
 		BaseURL:          strings.TrimRight(str("TICKETFLOW_BASE_URL", "http://localhost:8080"), "/"),
+	}
+	if err := cfg.LogLevel.UnmarshalText([]byte(str("TICKETFLOW_LOG_LEVEL", "info"))); err != nil {
+		errs = append(errs, errors.New("TICKETFLOW_LOG_LEVEL: debe ser debug, info, warn o error"))
 	}
 	if u, err := url.Parse(cfg.BaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") ||
 		u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {

@@ -54,7 +54,8 @@ func setup(t *testing.T) *fixture {
 	t.Cleanup(func() { db.Close() })
 	f := &fixture{db: db, mail: &mail.Memory{}, now: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
 	f.auth, err = NewAuth(repositories.NewUsers(db.DB), repositories.NewSessions(db.DB),
-		repositories.NewRecoveryCodes(db.DB), f.mail, Options{
+		repositories.NewRecoveryCodes(db.DB), f.mail,
+		NewAuditor(repositories.NewAudit(db.DB), f.clock), Options{
 			BcryptCost: bcrypt.MinCost, TokenTTL: time.Hour, RecoveryTTL: 15 * time.Minute,
 			MaxLoginAttempts: 3, RateWindow: 15 * time.Minute, Now: f.clock,
 		})

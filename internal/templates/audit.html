@@ -1,0 +1,22 @@
+{{define "title"}}Auditoría{{end}}
+{{define "content"}}
+{{with .Audit}}
+<form method="get" action="/app/audit" class="filters">
+  <label>Acción <select name="action">{{template "options" .Actions}}</select></label>
+  <button type="submit">Filtrar</button>
+</form>
+<p>{{.Total}} entradas (fechas en UTC)</p>
+<table>
+  <thead><tr><th scope="col">Fecha</th><th scope="col">Usuario</th><th scope="col">Acción</th><th scope="col">Objeto</th><th scope="col">Datos</th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+    <tr><td>{{.When}}</td><td>{{.Actor}}</td><td>{{.Action}}</td><td>{{.Entity}}</td><td class="details">{{.Details}}</td></tr>
+  {{else}}
+    <tr><td colspan="5">No hay entradas.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+<p>{{with .PrevURL}}<a href="{{.}}">Anterior</a> · {{end}}Página {{.Number}} de {{.Pages}}{{with .NextURL}} · <a href="{{.}}">Siguiente</a>{{end}}</p>
+{{end}}
+<p><a href="/app">Volver al inicio</a></p>
+{{end}}

@@ -6,7 +6,7 @@
   <dt>Rol</dt><dd>{{.RoleName}}</dd>
 </dl>
 <p><a href="/app/tickets">Tickets</a> · <a href="/app/export">Exportar</a></p>
-{{if .ShowUsers}}<p><a href="/app/users">Usuarios</a></p>{{end}}
+{{if .ShowUsers}}<p><a href="/app/users">Usuarios</a> · <a href="/app/audit">Auditoría</a></p>{{end}}
 <form method="post" action="/app/logout">
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   <button type="submit">Cerrar sesión</button>

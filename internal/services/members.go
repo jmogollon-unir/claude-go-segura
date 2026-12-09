@@ -36,18 +36,21 @@ type Members struct {
 	orgs        *repositories.Organizations
 	invitations *repositories.Invitations
 	mailer      mail.Sender
+	audit       *Auditor
+	notifier    *Notifier
 	opts        MembersOptions
 	limits      *limiter
 }
 
 // NewMembers crea el servicio de usuarios.
 func NewMembers(users *repositories.Users, orgs *repositories.Organizations,
-	invitations *repositories.Invitations, mailer mail.Sender, opts MembersOptions) *Members {
+	invitations *repositories.Invitations, mailer mail.Sender, audit *Auditor, notifier *Notifier,
+	opts MembersOptions) *Members {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
 	return &Members{users: users, orgs: orgs, invitations: invitations, mailer: mailer,
-		opts: opts, limits: newLimiter(opts.RateWindow, opts.Now)}
+		audit: audit, notifier: notifier, opts: opts, limits: newLimiter(opts.RateWindow, opts.Now)}
 }
 
 // authorize comprueba, por este orden, que el rol administra usuarios (403) y
@@ -130,11 +133,20 @@ func (s *Members) Invite(ctx context.Context, actor models.User, orgID int64,
 	if err := s.mailer.Send(ctx, mail.Message{
 		To:      email,
 		Subject: "Invitación a TicketFlow",
-		Body: fmt.Sprintf("Te han invitado a unirte a %s.\nAcepta la invitación aquí: %s\n"+
-			"El enlace caduca en %s y solo puede usarse una vez.", org.Name, link, s.opts.InvitationTTL),
+		// Sin nombres de organización ni de personas: solo el enlace necesario.
+		Body: fmt.Sprintf("Te han invitado a unirte a una organización en TicketFlow.\n"+
+			"Acepta la invitación aquí: %s\nEl enlace caduca en %s y solo puede usarse una vez.",
+			link, s.opts.InvitationTTL),
 	}); err != nil {
 		return none, fmt.Errorf("enviar la invitación: %w", err)
 	}
+	// Si ya tiene cuenta, el aviso queda también en sus notificaciones.
+	if existing.ID != 0 {
+		s.notifier.save(ctx, models.Notification{UserID: existing.ID, Type: NotifyInvited,
+			Message: "Has recibido una invitación. Revisa tu correo para aceptarla."})
+	}
+	s.audit.record(ctx, entry(actor.ID, ActionInvite, entityUser, 0, &orgID,
+		map[string]any{"email": email, "role": role}))
 	return inv, nil
 }
 
@@ -170,7 +182,12 @@ func (s *Members) Accept(ctx context.Context, ip, token, name, password string) 
 	case errors.Is(err, repositories.ErrNotLinkable):
 		return none, &ConflictError{"ya existe una cuenta con este correo que no puede unirse a la organización"}
 	}
-	return user, err
+	if err != nil {
+		return user, err
+	}
+	s.audit.record(ctx, entry(user.ID, ActionInvitationAccept, entityUser, user.ID, user.OrganizationID,
+		map[string]any{"role": user.Role, "invited_by": inv.InvitedBy}))
+	return user, nil
 }
 
 // target autoriza al actor y localiza al usuario dentro de la organización. Un
@@ -199,6 +216,8 @@ func (s *Members) ChangeRole(ctx context.Context, actor models.User, orgID, user
 	if err := s.users.SetRole(ctx, orgID, userID, role); err != nil {
 		return models.User{}, notFound(err)
 	}
+	s.audit.record(ctx, entry(actor.ID, ActionRoleChange, entityUser, userID, &orgID,
+		map[string]any{"from": user.Role, "to": role}))
 	user.Role = role
 	return user, nil
 }
@@ -216,6 +235,12 @@ func (s *Members) SetActive(ctx context.Context, actor models.User, orgID, userI
 	if err := s.users.SetActive(ctx, orgID, userID, active); err != nil {
 		return models.User{}, notFound(err)
 	}
+	action := ActionUserDeactivate
+	if active {
+		action = ActionUserReactivate
+	}
+	s.audit.record(ctx, entry(actor.ID, action, entityUser, userID, &orgID,
+		map[string]any{"from": user.Active, "to": active}))
 	user.Active = active
 	return user, nil
 }

@@ -29,6 +29,24 @@ type Page struct {
 	Users         []UserRow
 	Tickets       *Tickets // datos de las páginas de tickets
 	Export        *Export  // datos de la página de exportación
+	Audit         *Audit   // datos de la página de auditoría
+}
+
+// Audit son los datos de la página de auditoría.
+type Audit struct {
+	Actions              []Option
+	Rows                 []AuditRow
+	Total, Number, Pages int
+	PrevURL, NextURL     string
+}
+
+// AuditRow es una entrada de la auditoría.
+type AuditRow struct {
+	When    string
+	Actor   string
+	Action  string
+	Entity  string
+	Details string
 }
 
 // Export son los datos de los formularios de exportación.
@@ -92,7 +110,7 @@ type UserRow struct {
 }
 
 var pages = parse("home", "login", "register", "recovery", "reset",
-	"organizations", "users", "accept", "error", "tickets", "ticket_form", "export")
+	"organizations", "users", "accept", "error", "tickets", "ticket_form", "export", "audit")
 
 func parse(names ...string) map[string]*template.Template {
 	out := make(map[string]*template.Template, len(names))

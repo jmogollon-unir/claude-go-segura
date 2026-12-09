@@ -37,7 +37,8 @@ func setup(t *testing.T) (http.Handler, *mail.Memory) {
 	t.Cleanup(func() { db.Close() })
 	box := &mail.Memory{}
 	auth, err := services.NewAuth(repositories.NewUsers(db.DB), repositories.NewSessions(db.DB),
-		repositories.NewRecoveryCodes(db.DB), box, services.Options{
+		repositories.NewRecoveryCodes(db.DB), box,
+		services.NewAuditor(repositories.NewAudit(db.DB), nil), services.Options{
 			BcryptCost: bcrypt.MinCost, TokenTTL: time.Hour, RecoveryTTL: 15 * time.Minute,
 			MaxLoginAttempts: 3, RateWindow: 15 * time.Minute,
 		})

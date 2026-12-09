@@ -53,16 +53,17 @@ type MonthlyReport struct {
 // Exports genera las descargas con los mismos permisos que el módulo de tickets.
 type Exports struct {
 	repo   *repositories.Tickets
+	audit  *Auditor
 	limits ExportLimits
 	now    func() time.Time
 }
 
 // NewExports crea el servicio de exportación; now nil usa time.Now.
-func NewExports(repo *repositories.Tickets, limits ExportLimits, now func() time.Time) *Exports {
+func NewExports(repo *repositories.Tickets, audit *Auditor, limits ExportLimits, now func() time.Time) *Exports {
 	if now == nil {
 		now = time.Now
 	}
-	return &Exports{repo: repo, limits: limits, now: now}
+	return &Exports{repo: repo, audit: audit, limits: limits, now: now}
 }
 
 // checkOutput valida formato y nombre antes de consultar nada.
@@ -176,7 +177,36 @@ func (s *Exports) Tickets(ctx context.Context, actor models.User, q TicketQuery,
 			t.Title, statusLabels[t.Status], priorityLabels[t.Priority], t.CreatedAt.Format("02/01/2006"),
 		})
 	}
-	return s.build(format, name, header, rows, doc)
+	file, err := s.build(format, name, header, rows, doc)
+	if err != nil {
+		return File{}, err
+	}
+	return s.audited(ctx, actor, ActionExportTickets, file, map[string]any{
+		"format": format, "file": file.Name, "rows": len(rows), "filters": q.filters(),
+	})
+}
+
+// audited entrega el archivo solo si la descarga ha quedado registrada.
+func (s *Exports) audited(ctx context.Context, actor models.User, action string, file File,
+	details map[string]any) (File, error) {
+	if err := s.audit.Record(ctx, entry(actor.ID, action, entityExport, 0, actor.OrganizationID, details)); err != nil {
+		return File{}, err
+	}
+	return file, nil
+}
+
+// filters devuelve los filtros usados, para la auditoría.
+func (q TicketQuery) filters() map[string]string {
+	out := map[string]string{}
+	for key, value := range map[string]string{
+		"q": q.Text, "status": q.Status, "priority": q.Priority, "category": q.Category, "tag": q.Tag,
+		"assignee": q.Assignee, "created_from": q.CreatedFrom, "created_to": q.CreatedTo,
+	} {
+		if value != "" {
+			out[key] = value
+		}
+	}
+	return out
 }
 
 // Monthly resume por agente los tickets creados y cerrados en un mes (AAAA-MM;
@@ -233,5 +263,11 @@ func (s *Exports) MonthlyFile(ctx context.Context, actor models.User, month, for
 		rows = append(rows, []string{id, a.Agent, opened, closed})
 		doc.Rows = append(doc.Rows, []string{a.Agent, opened, closed})
 	}
-	return s.build(format, name, header, rows, doc)
+	file, err := s.build(format, name, header, rows, doc)
+	if err != nil {
+		return File{}, err
+	}
+	return s.audited(ctx, actor, ActionExportReport, file, map[string]any{
+		"format": format, "file": file.Name, "month": report.Month,
+	})
 }

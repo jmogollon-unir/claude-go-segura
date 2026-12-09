@@ -24,6 +24,8 @@ type Services struct {
 	Members       *services.Members
 	Tickets       *services.Tickets
 	Exports       *services.Exports
+	Audit         *services.Auditor
+	Notifications *services.Notifier
 }
 
 type handler struct {
@@ -32,13 +34,16 @@ type handler struct {
 	members *services.Members
 	tickets *services.Tickets
 	exports *services.Exports
+	audit   *services.Auditor
+	notices *services.Notifier
 	csrfKey []byte // firma los tokens CSRF; nuevo en cada arranque
 }
 
 // New construye el manejador HTTP de la aplicación.
 func New(s Services) http.Handler {
 	h := &handler{auth: s.Auth, orgs: s.Organizations, members: s.Members,
-		tickets: s.Tickets, exports: s.Exports, csrfKey: []byte(rand.Text())}
+		tickets: s.Tickets, exports: s.Exports,
+		audit: s.Audit, notices: s.Notifications, csrfKey: []byte(rand.Text())}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /api/v1/auth/register", h.apiRegister)
@@ -70,6 +75,11 @@ func New(s Services) http.Handler {
 	mux.HandleFunc("PUT /api/v1/tickets/{ticketID}/status", h.apiSetTicketStatus)
 	mux.HandleFunc("PUT /api/v1/tickets/{ticketID}/assignee", h.apiAssignTicket)
 	mux.HandleFunc("DELETE /api/v1/tickets/{ticketID}", h.apiDeleteTicket)
+
+	// La auditoría solo se lee: no existen rutas para modificarla ni borrarla.
+	mux.HandleFunc("GET /api/v1/audit", h.apiAudit)
+	mux.HandleFunc("GET /app/audit", h.webAudit)
+	mux.HandleFunc("GET /api/v1/notifications", h.apiNotifications)
 
 	mux.HandleFunc("GET /api/v1/exports/tickets", h.apiExportTickets)
 	mux.HandleFunc("GET /api/v1/reports/monthly", h.apiMonthlyReport)
@@ -109,7 +119,12 @@ func New(s Services) http.Handler {
 
 	// CrossOriginProtection rechaza las peticiones de escritura que un navegador
 	// envía desde otro origen (CSRF).
-	return logRequests(recoverPanics(secureHeaders(http.NewCrossOriginProtection().Handler(mux))))
+	csrf := http.NewCrossOriginProtection()
+	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeErrorBody(w, http.StatusForbidden, "forbidden", "petición rechazada")
+	}))
+	// secureHeaders va por fuera para cubrir también errores y pánicos.
+	return secureHeaders(logRequests(recoverPanics(csrf.Handler(mux))))
 }
 
 // classify traduce un error de servicio a estado, código y mensaje públicos.

@@ -14,3 +14,4 @@ textarea { display: block; width: 100%; box-sizing: border-box; padding: .5rem; 
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0 1rem; align-items: end; }
 .filters button { margin-bottom: 1rem; }
 .counts { display: flex; flex-wrap: wrap; gap: 1rem; padding: 0; list-style: none; }
+td.details { font-family: monospace; font-size: .8rem; overflow-wrap: anywhere; }

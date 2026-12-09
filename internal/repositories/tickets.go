@@ -318,16 +318,20 @@ func (r *Tickets) Update(ctx context.Context, scope TicketScope, id int64, now t
 	return out, err
 }
 
-// Assign asigna o libera el ticket. El agente debe ser un agente o
+// Assign asigna o libera el ticket y devuelve además el agente anterior. El agente debe ser un agente o
 // administrador activo de la organización del ticket.
 func (r *Tickets) Assign(ctx context.Context, scope TicketScope, id int64, assigneeID *int64,
-	now time.Time) (models.Ticket, error) {
-	var out models.Ticket
+	now time.Time) (models.Ticket, *int64, error) {
+	var (
+		out      models.Ticket
+		previous *int64
+	)
 	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
 		t, err := ticketByID(ctx, tx, scope, id)
 		if err != nil {
 			return err
 		}
+		previous = t.AssigneeID
 		if assigneeID != nil {
 			var valid bool
 			if err := tx.QueryRowContext(ctx,
@@ -345,17 +349,20 @@ func (r *Tickets) Assign(ctx context.Context, scope TicketScope, id int64, assig
 		return execOne(ctx, tx, `UPDATE tickets SET assignee_id = ?, updated_at = ? WHERE id = ?`,
 			assigneeID, t.UpdatedAt.Unix(), id)
 	})
-	return out, err
+	return out, previous, err
 }
 
-// Delete elimina un ticket del ámbito.
-func (r *Tickets) Delete(ctx context.Context, scope TicketScope, id int64) error {
-	return inTx(ctx, r.db, func(tx *sql.Tx) error {
-		if _, err := ticketByID(ctx, tx, scope, id); err != nil {
+// Delete elimina un ticket del ámbito y lo devuelve tal como estaba.
+func (r *Tickets) Delete(ctx context.Context, scope TicketScope, id int64) (models.Ticket, error) {
+	var deleted models.Ticket
+	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
+		var err error
+		if deleted, err = ticketByID(ctx, tx, scope, id); err != nil {
 			return err
 		}
 		return execOne(ctx, tx, `DELETE FROM tickets WHERE id = ?`, id)
 	})
+	return deleted, err
 }
 
 // SummaryByAgent cuenta, por agente asignado, los tickets del ámbito creados y

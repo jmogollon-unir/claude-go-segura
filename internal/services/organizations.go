@@ -11,11 +11,14 @@ import (
 
 // Organizations gestiona las organizaciones. Todas sus operaciones están
 // reservadas al administrador global.
-type Organizations struct{ repo *repositories.Organizations }
+type Organizations struct {
+	repo  *repositories.Organizations
+	audit *Auditor
+}
 
 // NewOrganizations crea el servicio de organizaciones.
-func NewOrganizations(repo *repositories.Organizations) *Organizations {
-	return &Organizations{repo: repo}
+func NewOrganizations(repo *repositories.Organizations, audit *Auditor) *Organizations {
+	return &Organizations{repo: repo, audit: audit}
 }
 
 func requireGlobalAdmin(actor models.User) error {
@@ -38,7 +41,12 @@ func (s *Organizations) Create(ctx context.Context, actor models.User, name stri
 	if errors.Is(err, repositories.ErrDuplicateName) {
 		return models.Organization{}, &ConflictError{"ya existe una organización con ese nombre"}
 	}
-	return org, err
+	if err != nil {
+		return org, err
+	}
+	s.audit.record(ctx, entry(actor.ID, ActionOrgCreate, entityOrganization, org.ID, &org.ID,
+		map[string]any{"name": org.Name}))
+	return org, nil
 }
 
 // List devuelve todas las organizaciones.
@@ -63,7 +71,11 @@ func (s *Organizations) Deactivate(ctx context.Context, actor models.User, id in
 	if err := requireGlobalAdmin(actor); err != nil {
 		return err
 	}
-	return notFound(s.repo.Deactivate(ctx, id))
+	if err := s.repo.Deactivate(ctx, id); err != nil {
+		return notFound(err)
+	}
+	s.audit.record(ctx, entry(actor.ID, ActionOrgDeactivate, entityOrganization, id, &id, nil))
+	return nil
 }
 
 // notFound traduce el error del repositorio al del servicio.

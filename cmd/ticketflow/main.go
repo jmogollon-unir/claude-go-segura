@@ -17,6 +17,7 @@ import (
 	"ticketflow/internal/config"
 	"ticketflow/internal/database"
 	"ticketflow/internal/handlers"
+	"ticketflow/internal/logging"
 	"ticketflow/internal/mail"
 	"ticketflow/internal/repositories"
 	"ticketflow/internal/services"
@@ -25,6 +26,8 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// Log estructurado y saneado desde el primer mensaje.
+	slog.SetDefault(logging.New(os.Stderr, slog.LevelInfo))
 	if err := run(ctx); err != nil {
 		slog.Error("ticketflow", "error", err)
 		os.Exit(1)
@@ -36,6 +39,8 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("configuración: %w", err)
 	}
+
+	slog.SetDefault(logging.New(os.Stderr, cfg.LogLevel))
 
 	db, err := database.Open(ctx)
 	if err != nil {
@@ -64,10 +69,12 @@ func run(ctx context.Context) error {
 		users   = repositories.NewUsers(db.DB)
 		orgs    = repositories.NewOrganizations(db.DB)
 		mailbox = &mail.Memory{}
+		auditor = services.NewAuditor(repositories.NewAudit(db.DB), nil)
 	)
+	notifier := services.NewNotifier(repositories.NewNotifications(db.DB), users, mailbox, cfg.BaseURL, nil)
 	auth, err := services.NewAuth(
 		users, repositories.NewSessions(db.DB),
-		repositories.NewRecoveryCodes(db.DB), mailbox,
+		repositories.NewRecoveryCodes(db.DB), mailbox, auditor,
 		services.Options{
 			BcryptCost:       cfg.BcryptCost,
 			TokenTTL:         cfg.TokenTTL,
@@ -80,6 +87,7 @@ func run(ctx context.Context) error {
 	}
 
 	members := services.NewMembers(users, orgs, repositories.NewInvitations(db.DB), mailbox,
+		auditor, notifier,
 		services.MembersOptions{
 			BcryptCost:    cfg.BcryptCost,
 			InvitationTTL: cfg.InvitationTTL,
@@ -89,15 +97,15 @@ func run(ctx context.Context) error {
 		})
 
 	ticketRepo := repositories.NewTickets(db.DB)
-	exports := services.NewExports(ticketRepo,
+	exports := services.NewExports(ticketRepo, auditor,
 		services.ExportLimits{MaxRows: cfg.ExportMaxRows, MaxBytes: cfg.ExportMaxBytes}, nil)
 
 	server := &http.Server{
 		Addr: cfg.Addr,
 		Handler: handlers.New(handlers.Services{
-			Auth: auth, Organizations: services.NewOrganizations(orgs), Members: members,
-			Tickets: services.NewTickets(ticketRepo, users, nil),
-			Exports: exports,
+			Auth: auth, Organizations: services.NewOrganizations(orgs, auditor), Members: members,
+			Tickets: services.NewTickets(ticketRepo, users, auditor, notifier, nil),
+			Exports: exports, Audit: auditor, Notifications: notifier,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

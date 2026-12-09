@@ -69,3 +69,39 @@ CREATE TABLE ticket_tags (
     tag       TEXT NOT NULL,
     PRIMARY KEY (ticket_id, tag)
 );
+
+-- La auditoría es de solo inserción: los disparadores impiden alterarla incluso
+-- por error en el código.
+CREATE TABLE audit_log (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    occurred_at     INTEGER NOT NULL,
+    actor_id        INTEGER,
+    organization_id INTEGER,
+    action          TEXT NOT NULL,
+    entity_type     TEXT NOT NULL,
+    entity_id       INTEGER,
+    details         TEXT NOT NULL
+);
+
+CREATE INDEX audit_log_organization ON audit_log (organization_id, id);
+
+CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'audit_log es de solo inserción');
+END;
+
+CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
+BEGIN
+    SELECT RAISE(ABORT, 'audit_log es de solo inserción');
+END;
+
+CREATE TABLE notifications (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    type       TEXT NOT NULL,
+    ticket_id  INTEGER, -- sin clave foránea: el ticket puede eliminarse
+    message    TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX notifications_user ON notifications (user_id, id);
