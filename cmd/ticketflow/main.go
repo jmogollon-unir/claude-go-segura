@@ -92,6 +92,7 @@ func run(ctx context.Context) error {
 		Addr: cfg.Addr,
 		Handler: handlers.New(handlers.Services{
 			Auth: auth, Organizations: services.NewOrganizations(orgs), Members: members,
+			Tickets: services.NewTickets(repositories.NewTickets(db.DB), users, nil),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

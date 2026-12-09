@@ -116,6 +116,11 @@ func (r *Users) SetRole(ctx context.Context, orgID, userID int64, role models.Ro
 			`UPDATE users SET role = ? WHERE id = ? AND organization_id = ?`, role, userID, orgID); err != nil {
 			return err
 		}
+		if role == models.RoleClient {
+			if err := unassignOpenTickets(ctx, tx, userID); err != nil {
+				return err
+			}
+		}
 		if role == models.RoleOrgAdmin {
 			return nil
 		}
@@ -136,6 +141,9 @@ func (r *Users) SetActive(ctx context.Context, orgID, userID int64, active bool)
 		if active {
 			return nil
 		}
+		if err := unassignOpenTickets(ctx, tx, userID); err != nil {
+			return err
+		}
 		for _, query := range []string{
 			`DELETE FROM sessions WHERE user_id = ?`,
 			`DELETE FROM recovery_codes WHERE user_id = ?`,
@@ -147,4 +155,31 @@ func (r *Users) SetActive(ctx context.Context, orgID, userID int64, active bool)
 		}
 		return nil
 	})
+}
+
+func unassignOpenTickets(ctx context.Context, tx *sql.Tx, userID int64) error {
+	_, err := tx.ExecContext(ctx,
+		`UPDATE tickets SET assignee_id = NULL WHERE assignee_id = ? AND status <> 'closed'`, userID)
+	return err
+}
+
+// ListAgents devuelve los agentes y administradores activos de una
+// organización, o de todas si orgID es nil.
+func (r *Users) ListAgents(ctx context.Context, orgID *int64) ([]models.User, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+userColumns+` FROM users u WHERE u.active = 1 AND u.role IN ('agent', 'org_admin')
+		 AND (?1 IS NULL OR u.organization_id = ?1) ORDER BY u.name, u.id`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	users := []models.User{}
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		users = append(users, u)
+	}
+	return users, rows.Err()
 }

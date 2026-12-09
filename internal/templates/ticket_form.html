@@ -1,0 +1,33 @@
+{{define "title"}}{{if .Tickets.ID}}Ticket #{{.Tickets.ID}}{{else}}Nuevo ticket{{end}}{{end}}
+{{define "content"}}
+{{$csrf := .CSRF}}
+{{with .Tickets}}
+<form method="post" action="/app/tickets{{if .ID}}/{{.ID}}{{end}}">
+  <input type="hidden" name="csrf_token" value="{{$csrf}}">
+  {{if .Organizations}}<label>Organización <select name="organization_id" required>{{template "options" .Organizations}}</select></label>{{end}}
+  <label>Título <input type="text" name="title" value="{{.Title}}" minlength="3" maxlength="200" required></label>
+  <label>Descripción <textarea name="description" rows="8" maxlength="5000" required>{{.Description}}</textarea></label>
+  <label>Prioridad <select name="priority">{{template "options" .Priorities}}</select></label>
+  <label>Categoría <input type="text" name="category" value="{{.Category}}" maxlength="50" required></label>
+  <label>Etiquetas (separadas por comas) <input type="text" name="tags" value="{{.TagList}}"></label>
+  <button type="submit">{{if .ID}}Guardar cambios{{else}}Crear ticket{{end}}</button>
+</form>
+{{if .ID}}
+<h2>Estado: {{.CurrentStatus}}</h2>
+<form method="post" action="/app/tickets/{{.ID}}/status">
+  <input type="hidden" name="csrf_token" value="{{$csrf}}">
+  <label>Nuevo estado <select name="status">{{template "options" .Statuses}}</select></label>
+  <button type="submit">Cambiar estado</button>
+</form>
+{{if .CanAssign}}
+<h2>Asignación</h2>
+<form method="post" action="/app/tickets/{{.ID}}/assignee">
+  <input type="hidden" name="csrf_token" value="{{$csrf}}">
+  <label>Agente <select name="assignee_id">{{template "options" .Agents}}</select></label>
+  <button type="submit">Asignar</button>
+</form>
+{{end}}
+{{end}}
+{{end}}
+<p><a href="/app/tickets">Volver a la lista</a></p>
+{{end}}

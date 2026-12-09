@@ -15,25 +15,28 @@ import (
 )
 
 // maxBodyBytes limita el tamaño de cualquier petición.
-const maxBodyBytes = 16 << 10
+const maxBodyBytes = 64 << 10
 
 // Services son las dependencias de la capa HTTP.
 type Services struct {
 	Auth          *services.Auth
 	Organizations *services.Organizations
 	Members       *services.Members
+	Tickets       *services.Tickets
 }
 
 type handler struct {
 	auth    *services.Auth
 	orgs    *services.Organizations
 	members *services.Members
+	tickets *services.Tickets
 	csrfKey []byte // firma los tokens CSRF; nuevo en cada arranque
 }
 
 // New construye el manejador HTTP de la aplicación.
 func New(s Services) http.Handler {
-	h := &handler{auth: s.Auth, orgs: s.Organizations, members: s.Members, csrfKey: []byte(rand.Text())}
+	h := &handler{auth: s.Auth, orgs: s.Organizations, members: s.Members,
+		tickets: s.Tickets, csrfKey: []byte(rand.Text())}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /api/v1/auth/register", h.apiRegister)
@@ -56,6 +59,23 @@ func New(s Services) http.Handler {
 	mux.HandleFunc("POST /api/v1/organizations/{orgID}/users/{userID}/deactivate", h.apiSetActive(false))
 	mux.HandleFunc("POST /api/v1/organizations/{orgID}/users/{userID}/reactivate", h.apiSetActive(true))
 	mux.HandleFunc("POST /api/v1/invitations/accept", h.apiAcceptInvitation)
+
+	mux.HandleFunc("POST /api/v1/tickets", h.apiCreateTicket)
+	mux.HandleFunc("GET /api/v1/tickets", h.apiListTickets)
+	mux.HandleFunc("GET /api/v1/tickets/stats", h.apiTicketStats)
+	mux.HandleFunc("GET /api/v1/tickets/{ticketID}", h.apiGetTicket)
+	mux.HandleFunc("PATCH /api/v1/tickets/{ticketID}", h.apiUpdateTicket)
+	mux.HandleFunc("PUT /api/v1/tickets/{ticketID}/status", h.apiSetTicketStatus)
+	mux.HandleFunc("PUT /api/v1/tickets/{ticketID}/assignee", h.apiAssignTicket)
+	mux.HandleFunc("DELETE /api/v1/tickets/{ticketID}", h.apiDeleteTicket)
+
+	mux.HandleFunc("GET /app/tickets", h.webTickets)
+	mux.HandleFunc("POST /app/tickets", h.webCreateTicket)
+	mux.HandleFunc("GET /app/tickets/new", h.webNewTicket)
+	mux.HandleFunc("GET /app/tickets/{ticketID}", h.webEditTicket)
+	mux.HandleFunc("POST /app/tickets/{ticketID}", h.webUpdateTicket)
+	mux.HandleFunc("POST /app/tickets/{ticketID}/status", h.webTicketStatus)
+	mux.HandleFunc("POST /app/tickets/{ticketID}/assignee", h.webTicketAssignee)
 
 	mux.HandleFunc("GET /app/users", h.webUsersIndex)
 	mux.HandleFunc("GET /app/organizations/{orgID}/users", h.webUsers)

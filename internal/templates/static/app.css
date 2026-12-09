@@ -10,3 +10,7 @@ main:has(table) { max-width: 48rem; }
 table { width: 100%; border-collapse: collapse; margin-bottom: 2rem; }
 th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid #ddd; }
 select { display: block; width: 100%; padding: .5rem; margin-top: .25rem; }
+textarea { display: block; width: 100%; box-sizing: border-box; padding: .5rem; margin-top: .25rem; font: inherit; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0 1rem; align-items: end; }
+.filters button { margin-bottom: 1rem; }
+.counts { display: flex; flex-wrap: wrap; gap: 1rem; padding: 0; list-style: none; }

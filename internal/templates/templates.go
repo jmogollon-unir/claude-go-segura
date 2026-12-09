@@ -27,6 +27,49 @@ type Page struct {
 	Organization  models.Organization
 	Organizations []models.Organization
 	Users         []UserRow
+	Tickets       *Tickets // datos de las páginas de tickets
+}
+
+// Option es una opción de un desplegable.
+type Option struct {
+	Value    string
+	Label    string
+	Selected bool
+}
+
+// TicketRow es una fila del listado.
+type TicketRow struct {
+	ID        int64
+	Title     string
+	Priority  string
+	Status    string
+	Category  string
+	Tags      string
+	Assignee  string
+	CreatedAt string
+}
+
+// Tickets reúne los datos del listado y del formulario de tickets.
+type Tickets struct {
+	// Listado y filtros.
+	Rows                      []TicketRow
+	Counts                    []Option // Label: estado; Value: número
+	Total, Number, Pages      int
+	PrevURL, NextURL          string
+	Text, Category, Tag       string
+	CreatedFrom, CreatedTo    string
+	Statuses, Priorities      []Option
+	Agents, Sorts, Directions []Option
+	CanFilterByAgent          bool
+
+	// Formulario; ID cero significa alta.
+	ID            int64
+	Title         string
+	Description   string
+	TagList       string
+	Organizations []Option // solo para el administrador global en el alta
+	CurrentStatus string
+	CanAssign     bool
 }
 
 // UserRow es una fila de la lista de usuarios.
@@ -38,7 +81,7 @@ type UserRow struct {
 }
 
 var pages = parse("home", "login", "register", "recovery", "reset",
-	"organizations", "users", "accept", "error")
+	"organizations", "users", "accept", "error", "tickets", "ticket_form")
 
 func parse(names ...string) map[string]*template.Template {
 	out := make(map[string]*template.Template, len(names))

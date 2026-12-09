@@ -74,7 +74,8 @@ func seeded(t *testing.T) *env {
 			BcryptCost: bcrypt.MinCost, InvitationTTL: time.Hour, AcceptLimit: 50,
 			RateWindow: 15 * time.Minute, BaseURL: "https://tickets.example",
 		})
-	h := New(Services{Auth: auth, Organizations: services.NewOrganizations(orgs), Members: members})
+	h := New(Services{Auth: auth, Organizations: services.NewOrganizations(orgs), Members: members,
+		Tickets: services.NewTickets(repositories.NewTickets(db.DB), users, nil)})
 	return &env{t: t, h: h, db: db, mail: box}
 }
 

@@ -2,7 +2,7 @@
 
 Plataforma de gestión de incidencias de soporte técnico para varias organizaciones.
 
-**Estado:** módulos 1 (autenticación y sesiones) y 2 (organizaciones, usuarios y roles) implementados.
+**Estado:** módulos 1 (autenticación y sesiones), 2 (organizaciones, usuarios y roles) y 3 (tickets) implementados.
 
 ## Requisitos y arranque
 
@@ -109,6 +109,60 @@ invitación) y `/app/invitations/accept`. El cambio de rol y la desactivación s
 - Una cuenta que ya pertenece a otra organización no se puede mover.
 - No existe reactivación de organizaciones (no se ha pedido).
 
+### Tickets
+
+Todas requieren `Authorization: Bearer`.
+
+| Método y ruta (bajo `/api/v1`) | Cuerpo | Respuesta |
+|---|---|---|
+| `POST /tickets` | `title`, `description`, `category`, `priority`, `tags`; `organization_id` (obligatorio para el administrador global) | `201` |
+| `GET /tickets` | — (parámetros abajo) | `200` con `tickets`, `page`, `page_size`, `total` |
+| `GET /tickets/stats` | — | `200` con `counts` por estado |
+| `GET /tickets/{id}` | — | `200` |
+| `PATCH /tickets/{id}` | cualquiera de `title`, `description`, `category`, `priority`, `tags` | `200` |
+| `PUT /tickets/{id}/status` | `status` | `200` |
+| `PUT /tickets/{id}/assignee` | `assignee_id` (número, o `null` para liberar) | `200` |
+| `DELETE /tickets/{id}` | — | `204` |
+
+Parámetros del listado, todos opcionales y combinables:
+
+| Parámetro | Valor |
+|---|---|
+| `q` | Texto en título o descripción, sin distinguir mayúsculas (las tildes sí cuentan) |
+| `status`, `priority`, `category`, `tag` | Coincidencia exacta |
+| `assignee` | Identificador de usuario, o `none` |
+| `created_from`, `created_to` | `AAAA-MM-DD` (UTC) o RFC 3339; ambos incluidos |
+| `sort` | `id`, `organization_id`, `title`, `description`, `priority`, `status`, `category`, `creator_id`, `assignee_id`, `created_at`, `updated_at` |
+| `dir` | `asc` o `desc`. Sin `sort` ni `dir`: los más recientes primero |
+| `page`, `page_size` | Por defecto 1 y 20. `page_size` mayor que 100 se reduce a 100 |
+
+`priority`: `low`, `medium` (por defecto), `high`, `urgent`. Se ordena por gravedad.
+`status`: `open`, `in_progress`, `on_hold`, `resolved`, `closed`. Se ordena por fase.
+
+| Campo | Límite |
+|---|---|
+| `title` | 3 a 200 caracteres, una línea |
+| `description` | 1 a 5000 caracteres |
+| `category` | 1 a 50 caracteres, en minúsculas |
+| `tags` | Hasta 10, de 1 a 30 caracteres, sin comas, en minúsculas |
+
+| Operación | Cliente | Agente | Admin. de organización | Admin. global |
+|---|---|---|---|---|
+| Ver y editar | los suyos | su organización | su organización | todos |
+| Crear | sí | sí | sí | sí |
+| Cambiar estado | cerrar, y reabrir resueltos o cerrados | cualquiera | cualquiera | cualquiera |
+| Asignar | no | sí | sí | sí |
+| Eliminar | no | no | sí | sí |
+
+- Un ticket ajeno, inexistente o una operación que el rol no permite sobre un ticket responden `404`.
+- Un cliente no puede editar un ticket cerrado (`409`); antes debe reabrirlo.
+- Solo se puede asignar a un agente o administrador activo de la organización del ticket.
+- Desactivar a un usuario, o convertirlo en cliente, libera sus tickets no cerrados.
+- Una cuenta sin organización no puede crear tickets.
+
+Páginas del panel: `/app/tickets` (lista, búsqueda, filtros y recuentos), `/app/tickets/new` y
+`/app/tickets/{id}` (edición, estado y asignación). La eliminación solo está en la API.
+
 ### Correo
 
 `mail.Sender` es la interfaz de envío. La única implementación guarda los mensajes en
@@ -131,6 +185,8 @@ Ocurre lo mismo con los enlaces de invitación.
 | Cookies | `HttpOnly`, `Secure`, `SameSite=Strict` |
 | CSRF | `http.CrossOriginProtection`, `SameSite` y, en formularios autenticados, token HMAC ligado a la sesión |
 | Autorización | En la capa de servicios: sesión (401), rol (403) y pertenencia a la organización (404) |
+| Inyección SQL | Solo consultas parametrizadas; `ORDER BY` se construye con constantes de una lista blanca |
+| XSS | `html/template` escapa todo el contenido; CSP sin scripts |
 | Asignación masiva | Un DTO por operación con los campos permitidos; los desconocidos se rechazan (400) |
 | Invitaciones | `crypto/rand`, solo se guarda el SHA-256, un solo uso, caducan; una nueva anula la anterior; máximo 50 por administrador y ventana |
 | Cabeceras | CSP restrictiva, `nosniff`, `no-store`, HSTS con TLS |
@@ -145,6 +201,8 @@ Ocurre lo mismo con los enlaces de invitación.
 - El token de invitación va en la URL: la aplicación no registra parámetros, pero un proxy
   intermedio podría hacerlo.
 - La lista de usuarios no está paginada.
+- La búsqueda recorre los tickets sin índice de texto completo: suficiente para este tamaño.
+- Dos ediciones simultáneas del mismo ticket no se detectan: prevalece la última en cada campo enviado.
 
 ## Arquitectura
 

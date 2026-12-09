@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"strings"
 	"time"
+
+	"ticketflow/internal/models"
 )
 
 type organizationFixture struct {
@@ -22,7 +24,21 @@ type userFixture struct {
 	Role           string `json:"role"`
 }
 
-// LoadFixtures inserta los datos de organizations.json y users.json.
+type ticketFixture struct {
+	ID             int64     `json:"id"`
+	OrganizationID int64     `json:"organization_id"`
+	Title          string    `json:"title"`
+	Description    string    `json:"description"`
+	Priority       string    `json:"priority"`
+	Status         string    `json:"status"`
+	Category       string    `json:"category"`
+	Tags           []string  `json:"tags"`
+	CreatorID      int64     `json:"creator_id"`
+	AssigneeID     *int64    `json:"assignee_id"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// LoadFixtures inserta los datos de organizations.json, users.json y tickets.json.
 // passwordHash se asigna a todos los usuarios de prueba; si está vacío, esas
 // cuentas no pueden iniciar sesión. Los archivos no contienen contraseñas.
 func LoadFixtures(ctx context.Context, db *DB, files fs.FS, passwordHash string) error {
@@ -32,6 +48,11 @@ func LoadFixtures(ctx context.Context, db *DB, files fs.FS, passwordHash string)
 	}
 	var users []userFixture
 	if err := readJSON(files, "users.json", &users); err != nil {
+		return err
+	}
+
+	var tickets []ticketFixture
+	if err := readJSON(files, "tickets.json", &tickets); err != nil {
 		return err
 	}
 
@@ -54,6 +75,23 @@ func LoadFixtures(ctx context.Context, db *DB, files fs.FS, passwordHash string)
 			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			u.ID, u.OrganizationID, strings.ToLower(u.Email), u.Name, passwordHash, u.Role, now); err != nil {
 			return fmt.Errorf("usuario %d: %w", u.ID, err)
+		}
+	}
+	for _, t := range tickets {
+		search := models.Ticket{Title: t.Title, Description: t.Description}.SearchText()
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO tickets (id, organization_id, title, description, search_text, priority, status,
+			 category, creator_id, assignee_id, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			t.ID, t.OrganizationID, t.Title, t.Description, search, t.Priority, t.Status,
+			t.Category, t.CreatorID, t.AssigneeID, t.CreatedAt.Unix(), t.CreatedAt.Unix()); err != nil {
+			return fmt.Errorf("ticket %d: %w", t.ID, err)
+		}
+		for _, tag := range t.Tags {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO ticket_tags (ticket_id, tag) VALUES (?, ?)`, t.ID, tag); err != nil {
+				return fmt.Errorf("ticket %d: %w", t.ID, err)
+			}
 		}
 	}
 	return tx.Commit()

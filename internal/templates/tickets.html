@@ -1,0 +1,32 @@
+{{define "title"}}Tickets{{end}}
+{{define "content"}}
+{{with .Tickets}}
+<p><a href="/app/tickets/new">Nuevo ticket</a> · <a href="/app">Volver al inicio</a></p>
+<ul class="counts">{{range .Counts}}<li>{{.Label}}: <strong>{{.Value}}</strong></li>{{end}}</ul>
+<form method="get" action="/app/tickets" class="filters">
+  <label>Buscar <input type="search" name="q" value="{{.Text}}" maxlength="200"></label>
+  <label>Estado <select name="status">{{template "options" .Statuses}}</select></label>
+  <label>Prioridad <select name="priority">{{template "options" .Priorities}}</select></label>
+  <label>Categoría <input type="text" name="category" value="{{.Category}}" maxlength="50"></label>
+  <label>Etiqueta <input type="text" name="tag" value="{{.Tag}}" maxlength="30"></label>
+  {{if .CanFilterByAgent}}<label>Agente <select name="assignee">{{template "options" .Agents}}</select></label>{{end}}
+  <label>Creado desde <input type="date" name="created_from" value="{{.CreatedFrom}}"></label>
+  <label>Creado hasta <input type="date" name="created_to" value="{{.CreatedTo}}"></label>
+  <label>Ordenar por <select name="sort">{{template "options" .Sorts}}</select></label>
+  <label>Sentido <select name="dir">{{template "options" .Directions}}</select></label>
+  <button type="submit">Filtrar</button>
+</form>
+<p>{{.Total}} tickets · <a href="/app/tickets">Quitar filtros</a></p>
+<table>
+  <thead><tr><th scope="col">Título</th><th scope="col">Prioridad</th><th scope="col">Estado</th><th scope="col">Categoría</th><th scope="col">Etiquetas</th><th scope="col">Agente</th><th scope="col">Creado</th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+    <tr><td><a href="/app/tickets/{{.ID}}">{{.Title}}</a></td><td>{{.Priority}}</td><td>{{.Status}}</td><td>{{.Category}}</td><td>{{.Tags}}</td><td>{{.Assignee}}</td><td>{{.CreatedAt}}</td></tr>
+  {{else}}
+    <tr><td colspan="7">No hay tickets.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+<p>{{with .PrevURL}}<a href="{{.}}">Anterior</a> · {{end}}Página {{.Number}} de {{.Pages}}{{with .NextURL}} · <a href="{{.}}">Siguiente</a>{{end}}</p>
+{{end}}
+{{end}}
