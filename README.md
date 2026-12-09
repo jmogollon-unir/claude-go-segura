@@ -1,16 +1,30 @@
 # TicketFlow
 
-Plataforma de gestión de incidencias de soporte técnico para varias organizaciones.
+Plataforma de gestión de incidencias de soporte técnico para varias organizaciones: API REST JSON,
+panel web renderizado en servidor, roles, tickets, informes, exportación, auditoría y
+notificaciones.
 
-**Estado:** módulos 1 (autenticación y sesiones), 2 (organizaciones, usuarios y roles), 3 (tickets), 4 (reportes y exportación) y 5 (auditoría, logs y notificaciones) implementados.
+## Instalación
 
-## Requisitos y arranque
+Requisitos: **Go 1.27.5**. No hace falta CGO, base de datos ni ningún servicio externo.
 
-Go 1.27.5. No necesita CGO ni servicios externos.
+Desde la raíz del proyecto:
 
 ```sh
-TICKETFLOW_SEED_PASSWORD='elige-Una-Clave-larga-1' go run ./cmd/ticketflow
+go version                                  # debe mostrar go1.27.5
+go mod download                             # descarga las dependencias (requiere red la primera vez)
+go mod verify                               # comprueba su integridad
+CGO_ENABLED=0 go build -o ticketflow ./cmd/ticketflow
 ```
+
+## Ejecución
+
+```sh
+TICKETFLOW_SEED_PASSWORD='elige-Una-Clave-larga-1' ./ticketflow
+```
+
+También sin compilar antes: `go run ./cmd/ticketflow`. El programa busca `fixtures/` en el
+directorio actual; si se ejecuta desde otro sitio, indica la ruta con `TICKETFLOW_FIXTURES_DIR`.
 
 Panel: <http://localhost:8080/app/login> · API: `http://localhost:8080/api/v1`
 
@@ -38,7 +52,7 @@ Safari y cualquier acceso remoto necesitan HTTPS (`TICKETFLOW_TLS_CERT` y `TICKE
 | `TICKETFLOW_EXPORT_MAX_ROWS` | `5000` | Filas máximas por exportación (hasta 20000) |
 | `TICKETFLOW_EXPORT_MAX_BYTES` | `10485760` | Tamaño máximo de cada archivo generado (hasta 50 MiB) |
 
-### Cuentas de prueba
+## Cuentas de prueba
 
 | Correo | Rol | Organización |
 |---|---|---|
@@ -50,48 +64,107 @@ Safari y cualquier acceso remoto necesitan HTTPS (`TICKETFLOW_TLS_CERT` y `TICKE
 
 Las fixtures no contienen contraseñas ni hashes.
 
-## API
+## Pruebas
 
-Peticiones y respuestas en JSON (`Content-Type: application/json`).
-Los errores tienen la forma `{"error":{"code":"...","message":"..."}}`.
+```sh
+go test ./...                                    # suite completa
+go vet ./...                                     # análisis estático
+go test -race ./...                              # detector de carreras (necesita CGO y un compilador de C)
+go test -coverpkg=./internal/... -coverprofile=cover.out ./... && go tool cover -func=cover.out
+```
 
-| Método y ruta (bajo `/api/v1`) | Cuerpo | Respuesta |
-|---|---|---|
-| `POST /auth/register` | `email`, `name`, `password` | `202`, igual exista o no el correo |
-| `POST /auth/login` | `email`, `password` | `200` con `access_token`, `token_type`, `expires_at` |
-| `POST /auth/logout` | — (Bearer) | `204` |
-| `GET /auth/me` | — (Bearer) | `200` con el usuario |
-| `POST /auth/password-recovery` | `email` | `202`, igual exista o no el correo |
-| `POST /auth/password-reset` | `email`, `code`, `password` | `200` |
+Las pruebas no necesitan red ni un servidor en marcha: cada una crea su propia base de datos en
+memoria y llama directamente al manejador HTTP. La comparación en tiempo constante se garantiza
+usando `crypto/subtle`; las pruebas comprueban el comportamiento, no miden tiempos.
+
+## Endpoints
+
+### API REST (`/api/v1`)
+
+Salvo las marcadas como "público", requieren `Authorization: Bearer <token>`. Los cuerpos van en
+JSON (`Content-Type: application/json`) y los errores tienen la forma
+`{"error":{"code":"...","message":"..."}}`.
+
+"global" es el administrador global; "org", el administrador de esa organización; "soporte",
+agente o cualquiera de los dos administradores.
+
+| Método y ruta | Quién | Cuerpo o parámetros | Respuesta correcta |
+|---|---|---|---|
+| **Autenticación** | | | |
+| `POST /auth/register` | público | `email`, `name`, `password` | `202`, igual exista o no el correo |
+| `POST /auth/login` | público | `email`, `password` | `200` con `access_token`, `token_type`, `expires_at` |
+| `POST /auth/logout` | cualquiera | — | `204` |
+| `GET /auth/me` | cualquiera | — | `200` |
+| `PATCH /auth/me` | cualquiera | `name` | `200` |
+| `POST /auth/password-recovery` | público | `email` | `202`, igual exista o no el correo |
+| `POST /auth/password-reset` | público | `email`, `code`, `password` | `200` |
+| **Organizaciones** | | | |
+| `POST /organizations` | global | `name` | `201` |
+| `GET /organizations` | global | — | `200` |
+| `GET /organizations/{orgID}` | global | — | `200` |
+| `POST /organizations/{orgID}/deactivate` | global | — | `204` |
+| **Usuarios e invitaciones** | | | |
+| `GET /organizations/{orgID}/users` | global, org | — | `200` |
+| `POST /organizations/{orgID}/invitations` | global, org | `email`, `role` | `201`, sin el token |
+| `POST /invitations/accept` | público, con el enlace | `token`, `name`, `password` | `201` |
+| `PUT /organizations/{orgID}/users/{userID}/role` | global, org | `role` | `200` |
+| `POST /organizations/{orgID}/users/{userID}/deactivate` | global, org | — | `200` |
+| `POST /organizations/{orgID}/users/{userID}/reactivate` | global, org | — | `200` |
+| **Tickets** | | | |
+| `POST /tickets` | cualquiera con organización, y global | `title`, `description`, `category`, `priority`, `tags`; `organization_id` (obligatorio para global) | `201` |
+| `GET /tickets` | cualquiera | filtros, orden y paginación | `200` con `tickets`, `page`, `page_size`, `total` |
+| `GET /tickets/stats` | cualquiera | — | `200` con `counts` por estado |
+| `GET /tickets/{ticketID}` | según visibilidad | — | `200` |
+| `PATCH /tickets/{ticketID}` | según visibilidad | `title`, `description`, `category`, `priority`, `tags` | `200` |
+| `PUT /tickets/{ticketID}/status` | según permisos | `status` | `200` |
+| `PUT /tickets/{ticketID}/assignee` | soporte | `assignee_id` (número o `null`) | `200` |
+| `DELETE /tickets/{ticketID}` | global, org | — | `204` |
+| **Informes y exportación** | | | |
+| `GET /exports/tickets` | cualquiera | `format`, `name`, filtros y orden | archivo |
+| `GET /reports/monthly` | soporte | `month` | `200` |
+| `GET /reports/monthly/export` | soporte | `month`, `format`, `name` | archivo |
+| **Auditoría y notificaciones** | | | |
+| `GET /audit` | global, org | `action`, `actor_id`, `page`, `page_size` | `200` |
+| `GET /notifications` | cualquiera | `page`, `page_size` | `200` |
 
 ```sh
 curl -s localhost:8080/api/v1/auth/login -H 'Content-Type: application/json' \
   -d '{"email":"cliente@acme.example","password":"elige-Una-Clave-larga-1"}'
+
+curl -s -o resumen.zip "localhost:8080/api/v1/exports/tickets?format=zip&status=open&name=abiertos" \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
-Páginas del panel: `/app/register`, `/app/login`, `/app/recovery`, `/app/recovery/reset` y `/app`.
+### Panel web
 
-### Organizaciones y usuarios
+Usa una cookie de sesión. Los `POST` autenticados llevan además un token CSRF.
 
-Todas requieren `Authorization: Bearer`, salvo aceptar una invitación.
+| Método y ruta | Quién | Función |
+|---|---|---|
+| `GET`, `POST /app/register` | público | Registro |
+| `GET`, `POST /app/login` | público | Inicio de sesión |
+| `GET`, `POST /app/recovery` | público | Pedir código de recuperación |
+| `GET`, `POST /app/recovery/reset` | público | Fijar la nueva contraseña |
+| `GET`, `POST /app/invitations/accept` | público, con el enlace | Aceptar una invitación |
+| `GET /app`, `GET /app/` | cualquiera | Inicio |
+| `POST /app/logout` | cualquiera | Cerrar sesión |
+| `GET /app/users` | global, org | Elegir organización o ir a la propia |
+| `GET /app/organizations/{orgID}/users` | global, org | Lista de usuarios e invitación |
+| `POST /app/organizations/{orgID}/invitations` | global, org | Invitar |
+| `GET`, `POST /app/tickets` | cualquiera | Lista con búsqueda y filtros; crear |
+| `GET /app/tickets/new` | cualquiera | Formulario de alta |
+| `GET`, `POST /app/tickets/{ticketID}` | según visibilidad | Ver y editar |
+| `POST /app/tickets/{ticketID}/status` | según permisos | Cambiar estado |
+| `POST /app/tickets/{ticketID}/assignee` | soporte | Asignar |
+| `GET /app/export` | cualquiera | Formularios de exportación |
+| `GET /app/export/tickets` | cualquiera | Descargar tickets |
+| `GET /app/export/monthly` | soporte | Descargar el informe mensual |
+| `GET /app/audit` | global, org | Auditoría |
 
-| Método y ruta (bajo `/api/v1`) | Quién | Cuerpo | Respuesta |
-|---|---|---|---|
-| `PATCH /auth/me` | cualquiera | `name` | `200` |
-| `POST /organizations` | global | `name` | `201` |
-| `GET /organizations`, `GET /organizations/{orgID}` | global | — | `200` |
-| `POST /organizations/{orgID}/deactivate` | global | — | `204` |
-| `GET /organizations/{orgID}/users` | global, org | — | `200` |
-| `POST /organizations/{orgID}/invitations` | global, org | `email`, `role` | `201` (sin el token) |
-| `POST /invitations/accept` | quien tenga el enlace | `token`, `name`, `password` | `201` |
-| `PUT /organizations/{orgID}/users/{userID}/role` | global, org | `role` | `200` |
-| `POST /organizations/{orgID}/users/{userID}/deactivate` | global, org | — | `200` |
-| `POST /organizations/{orgID}/users/{userID}/reactivate` | global, org | — | `200` |
+Los estilos se sirven en `GET /static/`. El cambio de rol, la desactivación de usuarios, la gestión
+de organizaciones, la eliminación de tickets y las notificaciones solo están en la API.
 
-"global" es el administrador global y "org" el administrador de esa organización.
-
-Páginas del panel: `/app/users`, `/app/organizations/{orgID}/users` (lista y formulario de
-invitación) y `/app/invitations/accept`. El cambio de rol y la desactivación solo están en la API.
+## Referencia funcional
 
 ### Roles y reglas
 
@@ -113,19 +186,6 @@ invitación) y `/app/invitations/accept`. El cambio de rol y la desactivación s
 - No existe reactivación de organizaciones (no se ha pedido).
 
 ### Tickets
-
-Todas requieren `Authorization: Bearer`.
-
-| Método y ruta (bajo `/api/v1`) | Cuerpo | Respuesta |
-|---|---|---|
-| `POST /tickets` | `title`, `description`, `category`, `priority`, `tags`; `organization_id` (obligatorio para el administrador global) | `201` |
-| `GET /tickets` | — (parámetros abajo) | `200` con `tickets`, `page`, `page_size`, `total` |
-| `GET /tickets/stats` | — | `200` con `counts` por estado |
-| `GET /tickets/{id}` | — | `200` |
-| `PATCH /tickets/{id}` | cualquiera de `title`, `description`, `category`, `priority`, `tags` | `200` |
-| `PUT /tickets/{id}/status` | `status` | `200` |
-| `PUT /tickets/{id}/assignee` | `assignee_id` (número, o `null` para liberar) | `200` |
-| `DELETE /tickets/{id}` | — | `204` |
 
 Parámetros del listado, todos opcionales y combinables:
 
@@ -163,16 +223,7 @@ Parámetros del listado, todos opcionales y combinables:
 - Desactivar a un usuario, o convertirlo en cliente, libera sus tickets no cerrados.
 - Una cuenta sin organización no puede crear tickets.
 
-Páginas del panel: `/app/tickets` (lista, búsqueda, filtros y recuentos), `/app/tickets/new` y
-`/app/tickets/{id}` (edición, estado y asignación). La eliminación solo está en la API.
-
 ### Reportes y exportación
-
-| Método y ruta (bajo `/api/v1`) | Quién | Parámetros | Respuesta |
-|---|---|---|---|
-| `GET /exports/tickets` | cualquiera | `format`, `name` y los filtros y orden del listado | archivo |
-| `GET /reports/monthly` | agente y administradores | `month` | `200` JSON |
-| `GET /reports/monthly/export` | agente y administradores | `month`, `format`, `name` | archivo |
 
 - `format` (obligatorio): `csv`, `pdf` o `zip` (un CSV y un PDF).
 - `name`: de 1 a 64 letras sin tilde, números, `-` o `_`. La extensión la añade el servidor.
@@ -188,19 +239,12 @@ Páginas del panel: `/app/tickets` (lista, búsqueda, filtros y recuentos), `/ap
 `closed` los que se cerraron en el mes. Se calcula con la asignación y el estado actuales: un
 ticket reabierto deja de contar como cerrado y uno reasignado cuenta para el agente nuevo.
 
-Página del panel: `/app/export`.
-
 ```sh
 curl -s -o resumen.zip "localhost:8080/api/v1/exports/tickets?format=zip&status=open&name=abiertos" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
 ### Auditoría
-
-| Método y ruta | Quién | Parámetros |
-|---|---|---|
-| `GET /api/v1/audit` | administradores | `action`, `actor_id`, `page`, `page_size` (máximo 100) |
-| `GET /app/audit` | administradores | `action`, `page` |
 
 El administrador global ve todo; el de organización, lo relativo a la suya. Cada entrada tiene
 usuario, fecha, acción, objeto y datos del cambio.
@@ -230,7 +274,7 @@ cabeceras de autorización. No se registran cuerpos, cabeceras ni parámetros de
 
 ### Notificaciones
 
-`GET /api/v1/notifications` (`page`, `page_size`) devuelve las del usuario autenticado.
+Cada usuario consulta solo las suyas.
 
 | Evento | Destinatarios |
 |---|---|
@@ -263,7 +307,7 @@ Ocurre lo mismo con los enlaces de invitación.
 | Cambio de contraseña | Revoca todas las sesiones del usuario |
 | Cookies | `HttpOnly`, `Secure`, `SameSite=Strict` |
 | CSRF | `http.CrossOriginProtection`, `SameSite` y, en formularios autenticados, token HMAC ligado a la sesión |
-| Autorización | En la capa de servicios: sesión (401), rol (403) y pertenencia a la organización (404) |
+| Autorización | En la capa de servicios: sesión (401), rol (403) y pertenencia a la organización (404). En operaciones sobre un ticket concreto, la falta de permiso también es 404 |
 | Inyección SQL | Solo consultas parametrizadas; `ORDER BY` se construye con constantes de una lista blanca |
 | XSS | `html/template` escapa todo el contenido; CSP sin scripts |
 | Exportaciones | Nombre validado por expresión regular; límites de filas y tamaño; no se ejecutan comandos ni se escribe en disco |
@@ -316,13 +360,3 @@ fixtures/             datos de prueba en JSON
 | `codeberg.org/go-pdf/fpdf` | Generación de PDF en Go puro (sin CGO); la biblioteca estándar no la ofrece |
 
 El resto de entradas de `go.mod` son dependencias indirectas del driver de SQLite.
-
-## Pruebas
-
-```sh
-go test ./...
-go test -race ./...   # requiere CGO solo para el detector de carreras
-```
-
-La comparación en tiempo constante se garantiza usando `crypto/subtle`; las pruebas
-comprueban el comportamiento, no miden tiempos.

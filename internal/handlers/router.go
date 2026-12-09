@@ -14,8 +14,10 @@ import (
 	"ticketflow/internal/templates"
 )
 
-// maxBodyBytes limita el tamaño de cualquier petición.
-const maxBodyBytes = 64 << 10
+// maxBodyBytes limita el tamaño de cualquier petición. Debe admitir un ticket con
+// todos los campos al máximo: cada carácter puede ocupar 12 bytes codificado en
+// un formulario o escapado en JSON, unos 66 KB en total.
+const maxBodyBytes = 128 << 10
 
 // Services son las dependencias de la capa HTTP.
 type Services struct {

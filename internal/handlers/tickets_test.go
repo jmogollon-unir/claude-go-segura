@@ -475,3 +475,27 @@ func TestPanelTickets(t *testing.T) {
 		t.Fatal("el administrador global no puede elegir organización")
 	}
 }
+
+// Un ticket con todos los campos al máximo y caracteres de 4 bytes debe caber en
+// una petición, tanto desde el panel como desde la API.
+func TestMaximumSizeTicketFitsInARequest(t *testing.T) {
+	e := seeded(t)
+	wide := func(n int) string { return strings.Repeat("\U0001F600", n) }
+	var tags []string
+	for i := range services.MaxTags {
+		tags = append(tags, fmt.Sprint(i)+wide(services.MaxTagChars-1))
+	}
+	title, description, category := wide(services.MaxTitleChars),
+		wide(services.MaxDescriptionChars), wide(services.MaxCategoryChars)
+
+	session := e.webLogin(acmeClient)
+	expect(t, postForm(e.h, "/app/tickets", url.Values{
+		"csrf_token": {e.csrf("/app/tickets/new", session)}, "title": {title}, "description": {description},
+		"category": {category}, "tags": {strings.Join(tags, ", ")}, "priority": {"low"},
+	}, session), http.StatusSeeOther)
+
+	body := `{"title":"` + title + `","description":"` + description + `","category":"` + category +
+		`","tags":["` + strings.Join(tags, `","`) + `"]}`
+	body = strings.ReplaceAll(body, "\U0001F600", `\ud83d\ude00`)
+	expect(t, e.api(e.token(acmeClient), "POST", "/tickets", body), http.StatusCreated)
+}
